@@ -1,0 +1,18 @@
+# Provisioning runs over Bluetooth LE with NimBLE as the host.
+CONFIG_BT_ENABLED=y
+CONFIG_BT_NIMBLE_ENABLED=y
+
+CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
+
+# The update comes from the Linux guest's httpd on the link, which speaks plain HTTP.
+CONFIG_ESP_HTTPS_OTA_ALLOW_HTTP=y
+
+# Both versions are one source tree: keep the build time out of the image, so
+# they differ in the version string alone.
+CONFIG_APP_COMPILE_TIME_DATE=n
+
+# The page loads the ELF files whole, and a hosted copy publishes them: keep
+# the build machine's paths out of their debug information.
+CONFIG_APP_REPRODUCIBLE_BUILD=y

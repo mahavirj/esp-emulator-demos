@@ -1,0 +1,7 @@
+dependencies:
+  # Pinned: setup.mjs takes esp_prov from the same release of the component.
+  espressif/network_provisioning:
+    version: "1.4.0"
+  # What network_provisioning asks for as ^2.0.0, held to the version built and tested.
+  espressif/json_generator:
+    version: "2.1.0"
