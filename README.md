@@ -6,9 +6,11 @@ real hardware.
 
 Each demo runs in a browser tab. You do not install anything.
 
-| Demo | What it shows |
-|---|---|
-| [`provisioning/`](provisioning/) | An ESP32-C3 and a Linux machine run in the same tab. Linux sets up the WiFi of the ESP32 over Bluetooth LE. Then Linux gives it an IP address and a firmware update. |
+**Open the demos:** <https://mahavirj.github.io/esp-emulator-demos/>
+
+| Demo | Open it | What it shows |
+|---|---|---|
+| [`provisioning/`](provisioning/) | [Open](https://mahavirj.github.io/esp-emulator-demos/provisioning/) | An ESP32-C3 and a Linux machine run in the same tab. Linux sets up the WiFi of the ESP32 over Bluetooth LE. Then Linux gives it an IP address and a firmware update. |
 
 ## How the repository is organised
 
@@ -20,13 +22,9 @@ Each demo runs in a browser tab. You do not install anything.
 
 ## The website
 
-GitHub Pages publishes a repository at this address:
-
-`https://<owner>.github.io/esp-emulator-demos/`
-
-`<owner>` is the GitHub user or organisation that owns the repository. The
-provisioning demo is then at
-`https://<owner>.github.io/esp-emulator-demos/provisioning/`.
+GitHub Pages publishes this repository at
+<https://mahavirj.github.io/esp-emulator-demos/>. Each demo is in a directory
+of the site with the same name as its directory here.
 
 To turn the website on, open the repository on GitHub. Go to **Settings**,
 then **Pages**, and set **Source** to **GitHub Actions**. After that, the

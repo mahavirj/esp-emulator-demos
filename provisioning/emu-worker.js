@@ -48,7 +48,7 @@ function load(msg) {
   emulator.set_boot_from_rom(true)
   emulator.load_firmware(new Uint8Array(firmware))
   // The BLE controller is intercepted at the symbols of the application that
-  // runs: one ELF for each image the flash can come to hold.
+  // runs, so the emulator needs the ELF of each image that turns Bluetooth on.
   for (const elf of elfs) emulator.load_app_elf(new Uint8Array(elf))
   postMessage({ type: 'loaded' })
   // A reload while the loop runs is picked up by its next slice.

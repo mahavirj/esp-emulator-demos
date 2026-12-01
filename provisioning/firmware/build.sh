@@ -26,22 +26,22 @@ build() {
     idf.py -C "$HERE" -B "$BUILD" -DSDKCONFIG="$BUILD/sdkconfig" -DIDF_TARGET="$CHIP" -DPROJECT_VER="$1" build
 }
 
-# The emulator intercepts the BLE controller at the symbols of the image that
-# runs, which it finds by the ELF hash each image carries: keep both ELFs whole.
 build 2.0.0
 cp "$BUILD/prov_ota.bin" "$OUT/app-2.0.0.bin"
-cp "$BUILD/prov_ota.elf" "$OUT/app-2.0.0.elf"
 
 build 1.0.0
 idf.py -C "$HERE" -B "$BUILD" merge-bin -o flash-1.0.0.bin
 cp "$BUILD/flash-1.0.0.bin" "$OUT/flash-1.0.0.bin"
+# The emulator intercepts the BLE controller at the symbols of the image that
+# runs, which it finds by the ELF hash the image carries: this file, whole.
+# 2.0.0 starts provisioned and never turns Bluetooth on, so its ELF is not kept.
 cp "$BUILD/prov_ota.elf" "$OUT/app-1.0.0.elf"
 
 cat > "$OUT/firmware.json" <<JSON
 {
   "chip": "$CHIP",
   "flash": "flash-1.0.0.bin",
-  "elfs": ["app-1.0.0.elf", "app-2.0.0.elf"],
+  "elfs": ["app-1.0.0.elf"],
   "update": "app-2.0.0.bin",
   "version": "1.0.0",
   "update_version": "2.0.0"

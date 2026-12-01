@@ -118,31 +118,14 @@ function sendFile(req, res, file) {
     res.writeHead(404).end('not found')
     return
   }
-  const headers = {
+  res.writeHead(200, {
     'Content-Type': TYPES[extname(file)] ?? 'application/octet-stream',
-    'Accept-Ranges': 'bytes',
+    'Content-Length': size,
     'Cache-Control': 'no-store',
-  }
-  // unkernel reads the distro image lazily, a range at a time.
-  const range = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range ?? '')
-  if (range && (range[1] || range[2])) {
-    const start = range[1] ? Number(range[1]) : Math.max(0, size - Number(range[2]))
-    const end = range[1] && range[2] ? Math.min(Number(range[2]), size - 1) : size - 1
-    if (start > end) {
-      res.writeHead(416, { 'Content-Range': `bytes */${size}` }).end()
-      return
-    }
-    res.writeHead(206, { ...headers, 'Content-Range': `bytes ${start}-${end}/${size}`, 'Content-Length': end - start + 1 })
-    return sendBody(req, res, file, { start, end })
-  }
-  res.writeHead(200, { ...headers, 'Content-Length': size })
-  sendBody(req, res, file)
-}
-
-function sendBody(req, res, file, range) {
+  })
   if (req.method === 'HEAD') return res.end()
   // The file can go away under a request: setup.mjs and build.sh replace what is served.
-  createReadStream(file, range).on('error', () => res.destroy()).pipe(res)
+  createReadStream(file).on('error', () => res.destroy()).pipe(res)
 }
 
 /**

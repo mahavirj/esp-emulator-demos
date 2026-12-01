@@ -33,6 +33,22 @@ const DOWNLOADS = join(CACHE, 'downloads')
 const LOCK = join(HERE, 'demo.lock.json')
 const DISTRO = join(CACHE, 'alpine.erofs')
 const DISK = join(CACHE, 'guest.kwsparse.gz')
+/**
+ * What the packages install and esp_prov over Bluetooth never loads, a fifth
+ * of the disk the page downloads: Python's installer, documentation, GUI, test
+ * and database modules and East Asian codecs, the Bluetooth library's other
+ * platforms, manuals and time zones.
+ */
+const UNUSED = {
+  python: [
+    'ensurepip', 'pydoc_data', 'idlelib', 'tkinter', 'turtledemo', 'turtle.py', '__pycache__/turtle.*', 'test', 'lib2to3',
+    'sqlite3', 'dbm', 'curses', 'venv',
+    ...['_test*', '_xx*', 'xx*', '_ctypes_test*', '_codecs_*', '_sqlite3*', '_tkinter*', '_curses*', '_dbm*', '_gdbm*'].map((m) => `lib-dynload/${m}`),
+  ],
+  site: ['bleak/backends/winrt', 'bleak/backends/corebluetooth', 'bleak/backends/p4android'],
+  root: ['/usr/share/doc', '/usr/share/man', '/usr/share/zoneinfo', '/usr/lib/libsqlite3.so*', '/var/cache/apk/*'],
+}
+
 /** What the page takes of the emulator's package. */
 const PKG_FILES = ['esp_emu.js', 'esp_emu_bg.wasm', 'LICENSE']
 
@@ -230,8 +246,16 @@ exec python3 ${prov}/tool/esp_prov/esp_prov.py "$@"
 `)
   await root(`python3 -m compileall -q ${site}/bleak ${site}/dbus_fast ${prov} /opt/esp-idf`)
 
+  await root(`cd ${site}/.. && rm -rf ${UNUSED.python.join(' ')}`)
+  await root(`cd ${site} && rm -rf ${UNUSED.site.join(' ')}`)
+  await root(`rm -rf ${UNUSED.root.join(' ')}`)
+  // What is left has to be whole: these are everything esp_prov imports.
+  await root('python3 -c "import asyncio, argparse, json, ssl, http.client, hashlib, xml.etree.ElementTree, bleak, dbus_fast, google.protobuf, cryptography.hazmat.primitives.ciphers.aead" && esp_prov --help > /dev/null')
+
   await root(`mkdir -p ${WWW_ROOT}${UPDATE_DIR} /var/lib && touch /var/lib/udhcpd.leases`)
   await root(`echo "the demo's update server, port ${HTTP_PORT}" > ${WWW_ROOT}/index.html`)
+  // Blocks of removed files are data on the disk until the file system gives them back.
+  await root('sync && fstrim /data')
   await poweroff()
   const { parts } = await disk.exportParts()
   // The image, the disk made on it and the lock that describes the disk

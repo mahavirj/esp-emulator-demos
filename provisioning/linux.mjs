@@ -45,9 +45,10 @@ export const rootShell = (vm) => async (cmd, input) => {
  * @param {object} [o.bluetooth]     an unkernel Bluetooth controller: the guest gets hci0 and BlueZ
  * @param {Uint8Array} [o.update]    the application image the HTTP server offers as an update
  * @param {(what: string) => void} [o.onStep]  progress, one line a step
+ * @param {(bytes: Uint8Array) => void} [o.onConsole]  the guest's console from its first byte: the kernel's log
  * @returns {Promise<{ vm, toLinux: (frame: Uint8Array) => void, daemons: Record<string, object> }>}
  */
-export async function bootLinux({ createKernel, distro, disk, toChip, bluetooth, update, onStep = () => {} }) {
+export async function bootLinux({ createKernel, distro, disk, toChip, bluetooth, update, onStep = () => {}, onConsole }) {
   let kernel = null
   const net = {
     mac: LINUX_MAC,
@@ -65,6 +66,7 @@ export async function bootLinux({ createKernel, distro, disk, toChip, bluetooth,
     distro,
     disks: [disk],
     net,
+    onOutput: onConsole,
     bluetooth: bluetooth ? { attach: bluetooth } : undefined,
     mounts: update ? { [WWW_ROOT + UPDATE_DIR]: { [UPDATE_FILE]: update } } : {},
   })

@@ -57,12 +57,13 @@ try {
   const info = await (await fetch(`${URL_ROOT}firmware/firmware.json`)).json()
   await page.goto(URL_ROOT)
   check(await until((d) => d.linuxReady, 120_000), 'Linux boots from the prepared disk and starts udhcpd, httpd and BlueZ')
+  check(await page.evaluate(() => window.demo.kernel.some((l) => /Run \/init as init process/.test(l))), 'the Linux terminal shows the kernel\'s boot log')
   check(await until((d) => d.steps.advertising && d.version !== null, 120_000), 'the firmware starts unprovisioned and advertises')
   const { version, service } = await page.evaluate(() => ({ version: window.demo.version, service: window.demo.service }))
   check(version === info.version, `it runs version ${info.version} (it says ${version})`)
 
-  // What a user does: the button types the esp_prov command into the Linux shell.
-  await page.click('#provision')
+  // Nobody presses the button: the page types the esp_prov command into the Linux shell itself.
+  check(await until((d) => /esp_prov --transport ble/.test(d.linux), 60_000), 'the page runs esp_prov by itself when the button is not pressed')
   check(await until((d) => d.steps.provisioned, 240_000), `esp_prov provisions ${service} over Bluetooth LE`)
   for (const line of [`toLinux ble advertising ${service}`, 'toLinux ble connected', 'toChip ble ATT write request', 'toLinux ble ATT write response']) {
     check(await logged(line), arrow(line))
@@ -92,6 +93,14 @@ try {
   await page.click('#restart')
   check(await until((d) => d.boots === 2 && d.steps.advertising && d.version !== null, 120_000), 'started over, the chip is unprovisioned again')
   check(await page.evaluate(() => window.demo.version) === info.version, `and back at version ${info.version}`)
+
+  // This time the button is pressed before the page would have run esp_prov.
+  const runs = () => page.evaluate(() => window.demo.linux.split('esp_prov --transport ble').length - 1)
+  await page.click('#provision')
+  check(await page.waitForFunction(() => window.demo.linux.split('esp_prov --transport ble').length - 1 === 2, null, { timeout: 30_000 }).then(() => true, () => false),
+    'the button runs esp_prov')
+  await page.waitForTimeout(7_000)
+  check(await runs() === 2, 'and the page does not run it a second time')
 
   const warnings = await page.evaluate(() => window.demo.warnings)
   check(warnings.length === 0, `no refused Bluetooth calls${warnings.length ? `: ${warnings[0]}` : ''}`)

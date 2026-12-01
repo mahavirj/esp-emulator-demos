@@ -28,6 +28,8 @@
   .top { display: flex; align-items: baseline; gap: 6px 14px; flex-wrap: wrap; }
   h1 { font-size: 17px; margin: 0; font-weight: 650; }
   .lede { margin: 0; color: var(--muted); font-size: 13px; }
+  .links { margin-left: auto; display: flex; gap: 14px; font-size: 13px; white-space: nowrap; }
+  .links a { color: var(--linux); }
 
   .steps { flex: none; display: grid; grid-template-columns: repeat(5, 1fr); list-style: none; margin: 0; padding: 0;
            background: var(--panel); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; counter-reset: step; }
@@ -91,6 +93,8 @@
   <div class="top">
     <h1>An emulated ESP32 provisioned and updated by a Linux machine</h1>
     <p class="lede">Both run in this tab, joined by Bluetooth LE and WiFi. Nothing leaves the page.</p>
+    <nav class="links"><a href="../">All demos</a>
+      <a href="https://github.com/mahavirj/esp-emulator-demos/tree/main/provisioning">Source</a></nav>
   </div>
 
   <ol class="steps">

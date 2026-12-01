@@ -7,13 +7,15 @@
 // controller of the guest's hci0.
 
 // Every URL is relative: the page works from whatever path a host gives it.
-import { checkSupport, CowDisk, createKernel, GattError, readKwsparse, SparseBase, VirtualLeController } from './unkernel/web.mjs'
+import { checkSupport, ConsoleRouter, CowDisk, createKernel, GattError, readKwsparse, SparseBase, VirtualLeController } from './unkernel/web.mjs'
 import { EmulatorGattCentral } from './ble-central.mjs'
 import { describe } from './frames.mjs'
 import { bootLinux, GATEWAY, PROMPT_OSC } from './linux.mjs'
 
 const $ = (id) => document.getElementById(id)
 const MAX_LOG_ROWS = 400
+// How long the page waits for a press of the button before it runs esp_prov itself.
+const AUTO_PROVISION_S = 5
 
 /** The network the emulator's access point offers, which is the one esp_prov hands the firmware. */
 const WIFI = { ssid: 'myssid', password: 'mypassword' }
@@ -25,7 +27,7 @@ const STEPS = ['advertising', 'provisioned', 'address', 'updated', 'running']
 
 /** What a test, or the console, can look at. */
 const demo = (window.demo = {
-  uart: '', linux: '', log: [], times: [], warnings: [],
+  uart: '', linux: '', kernel: [], log: [], times: [], warnings: [],
   frames: { toLinux: 0, toChip: 0 }, ble: { toLinux: 0, toChip: 0 },
   boots: 0, version: null, service: null, chipIp: null, steps: {}, error: null,
 })
@@ -142,6 +144,11 @@ let shell = null
 let partialLine = ''
 /** The button's esp_prov is running: from the click to the shell's next prompt. */
 let provisioning = false
+/** The firmware advertises and esp_prov has not been run for it yet. */
+let awaitingProvision = false
+/** Seconds until the page runs esp_prov itself; null when it is not counting. */
+let countdown = null
+let countdownTimer = null
 
 /** Whether the worker has the emulator loaded. */
 const workerReady = new Promise((ready) => {
@@ -169,8 +176,38 @@ function showSteps() {
   const next = STEPS.find((s) => !demo.steps[s])
   for (const s of STEPS) $(`step-${s}`).dataset.s = demo.steps[s] ? 'done' : s === next ? 'next' : ''
   $('provision').disabled = !(shell && demo.steps.advertising && !provisioning)
-  $('provision').textContent = provisioning ? 'esp_prov is running…' : 'Run esp_prov'
+  $('provision').textContent = provisioning ? 'esp_prov is running…' : countdown ? `Run esp_prov (${countdown})` : 'Run esp_prov'
   $('ping').disabled = !(shell && demo.chipIp)
+}
+
+/** Type the esp_prov command into the Linux shell, as the button does. */
+function runProvision() {
+  awaitingProvision = false
+  stopCountdown()
+  shell.write(`esp_prov --transport ble --service_name ${demo.service} ${PROVISION}\n`)
+  linuxTerm.focus()
+  provisioning = true
+  showSteps()
+}
+
+/**
+ * Give the visitor a moment to press the button, then run esp_prov for them.
+ * The moment starts when the button can be pressed: the firmware advertises
+ * and Linux has its shell, whichever comes last.
+ */
+function countDownWhenReady() {
+  if (!awaitingProvision || !shell || countdownTimer) return
+  countdown = AUTO_PROVISION_S
+  countdownTimer = setInterval(() => {
+    if (--countdown <= 0) runProvision()
+    else showSteps()
+  }, 1000)
+  showSteps()
+}
+
+function stopCountdown() {
+  clearInterval(countdownTimer)
+  countdownTimer = countdown = null
 }
 
 function step(name, detail) {
@@ -197,7 +234,9 @@ function firmwareLine(line) {
       // The button types this name into a shell: only what a service name can be.
       if (!/^[\w-]{1,29}$/.test(arg)) break
       demo.service = arg
+      awaitingProvision = true
       step('advertising', arg)
+      countDownWhenReady()
       break
     case 'PROV_DONE':
       step('provisioned', 'credentials accepted')
@@ -224,11 +263,39 @@ function firmwareLine(line) {
   }
 }
 
+/**
+ * The lines the steps follow, each with the colour it has in the chip's
+ * terminal: green where the workflow moved on, red where it failed, cyan for
+ * the rest.
+ */
+const EVENT_COLOURS = {
+  APP_VERSION: 36, PROV_START: 32, PROV_CRED: 36, PROV_DONE: 32, PROV_FAILED: 31,
+  GOT_IP: 32, OTA_CHECK: 36, OTA_UP_TO_DATE: 32, OTA_DONE: 32, OTA_FAILED: 31,
+}
+
+/** `line` as the terminal shows it: in bold and in its colour when it is one of the firmware's events. */
+function shown(line) {
+  const colour = EVENT_COLOURS[line.trim().split(' ', 1)[0]]
+  return colour ? `\x1b[1;${colour}m${line.trimEnd()}\x1b[0m\r` : line
+}
+
 function chipOutput(text) {
-  chipTerm.write(text)
   demo.uart += text
   const lines = (partialLine + text).split('\n')
-  partialLine = lines.pop()
+  const tail = lines.pop()
+  // The start of an unfinished line is on the screen already. It is written
+  // again only when the whole line turns out to be an event, which is short.
+  let out = ''
+  if (lines.length) {
+    const first = shown(lines[0])
+    out = (first === lines[0] ? first.slice(partialLine.length) : `\r\x1b[2K${first}`) + '\n'
+    for (const line of lines.slice(1)) out += shown(line) + '\n'
+    out += tail
+  } else {
+    out = text
+  }
+  chipTerm.write(out)
+  partialLine = tail
   lines.forEach(firmwareLine)
 }
 
@@ -243,6 +310,8 @@ function chipRestarted() {
 function chipLoaded() {
   // What the previous chip posted before the worker loaded this one is behind us.
   partialLine = ''
+  awaitingProvision = false
+  stopCountdown()
   demo.boots++
   demo.steps = {}
   demo.version = demo.service = null
@@ -301,6 +370,23 @@ async function pipeToTerminal(stream, daemon = false, prefix = '') {
   }
 }
 
+/** The guest's console carries the kernel's log and a shell nobody uses: the terminal shows the log. */
+const kernelLog = new ConsoleRouter({
+  onKernelLine(line) {
+    demo.kernel.push(line)
+    // Dimmed, and as a daemon's lines: on the line the shell's prompt is on.
+    linuxTerm.write(`\r\x1b[2K\x1b[2m${line}\x1b[0m\r\n`)
+  },
+})
+
+/** A disk image that is whole in memory, as a disk the kernel takes. */
+function memoryDisk(image) {
+  const bytes = new Uint8Array(image)
+  const blocks = new Map()
+  for (let i = 0; i * 4096 < bytes.length; i++) blocks.set(i, bytes.subarray(i * 4096, (i + 1) * 4096))
+  return new CowDisk(new SparseBase(bytes.length, blocks))
+}
+
 async function main() {
   const support = await checkSupport()
   if (!support.ok) throw new Error(support.problems.join('; '))
@@ -311,21 +397,24 @@ async function main() {
     return res.arrayBuffer()
   }
   const info = JSON.parse(new TextDecoder().decode(await bytes('firmware/firmware.json')))
-  // The chip's files come in while Linux boots; only the update is Linux's to have first.
-  const chipFiles = Promise.all([info.flash, ...(info.elfs ?? [])].map((file) => bytes(`firmware/${file}`)))
-  chipFiles.catch(() => {})
-  const [update, disk] = await Promise.all([info.update && bytes(`firmware/${info.update}`), bytes('cache/guest.kwsparse.gz')])
   $('chip-name').textContent = info.chip.toUpperCase().replace('ESP32', 'ESP32-').replace(/-$/, '')
-  setState('chip-state', 'waiting for Linux')
+  // The chip starts as soon as its files are here, while Linux is still on its
+  // way. Nothing it does before it is provisioned needs Linux, and
+  // provisioning itself comes from Linux.
+  startChip(info.chip, Promise.all([info.flash, ...(info.elfs ?? [])].map((file) => bytes(`firmware/${file}`))))
+  const [update, disk, image] = await Promise.all([info.update && bytes(`firmware/${info.update}`), bytes('cache/guest.kwsparse.gz'), bytes('cache/alpine.erofs')])
 
   linux = await bootLinux({
     createKernel,
-    distro: new URL('cache/alpine.erofs', document.baseURI).href,
+    // The image in one request and in memory. By its URL unkernel reads it in
+    // ranges, which a host that compresses responses answers in its own way.
+    distro: memoryDisk(image),
     // The disk as setup.mjs left it; the guest's writes stay in memory, so each load starts from it.
     disk: new CowDisk(SparseBase.fromKwsparse(await readKwsparse(disk))),
     bluetooth: new VirtualLeController({ central, label: 'ESP-EMU' }),
     update: update && new Uint8Array(update),
     onStep: (what) => setState('linux-state', what),
+    onConsole: (bytes) => kernelLog.write(bytes),
     toChip(frame) {
       logFrame('toChip', frame)
       worker.postMessage({ type: 'rx', frames: [frame.buffer] }, [frame.buffer])
@@ -344,22 +433,21 @@ async function main() {
     showSteps()
     return true
   })
-  $('provision').onclick = () => {
-    shell.write(`esp_prov --transport ble --service_name ${demo.service} ${PROVISION}\n`)
-    linuxTerm.focus()
-    provisioning = true
-    showSteps()
-  }
+  $('provision').onclick = runProvision
   $('ping').onclick = () => shell.write(`ping -c 3 ${demo.chipIp}\n`)
   $('linux-addr').textContent = `${GATEWAY} · BlueZ, udhcpd, httpd${info.update_version ? ` with firmware ${info.update_version}` : ''}`
   setState('linux-state', 'running', 'ok')
   demo.linuxReady = true
   showSteps()
+  countDownWhenReady()
+}
 
+/** Load the flash image into the chip once the worker and the files are ready. */
+async function startChip(chip, files) {
   if (!await workerReady) return
-  const [firmware, ...elfs] = await chipFiles.catch((e) => (fail('chip', e), []))
+  const [firmware, ...elfs] = await files.catch((e) => (fail('chip', e), []))
   if (!firmware) return
-  worker.postMessage({ type: 'load', chip: info.chip, firmware, elfs, ...WIFI }, [firmware, ...elfs])
+  worker.postMessage({ type: 'load', chip, firmware, elfs, ...WIFI }, [firmware, ...elfs])
   $('restart').onclick = () => {
     $('restart').disabled = true
     worker.postMessage({ type: 'reload' })

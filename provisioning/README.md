@@ -1,5 +1,7 @@
 # Provisioning and update: an ESP32 and a Linux machine in one browser tab
 
+**Open the demo:** <https://mahavirj.github.io/esp-emulator-demos/provisioning/>
+
 This demo runs two computers inside one browser tab:
 
 - An **ESP32-C3**. It is not real hardware. [ESP-EMU](https://github.com/espressif/esp-emulator)
@@ -26,17 +28,20 @@ Bluetooth adapter, a WiFi network or a server.
 
 ## How to use the page
 
-1. Open the page. Use Chrome or Edge 137 or later, Firefox 153 or later, or
+1. Open the page at the address above. Use Chrome or Edge 137 or later, Firefox 153 or later, or
    Safari 27 or later. Older browsers do not work, because the Linux machine
    needs a browser feature called JSPI.
 2. Wait until step 1 at the top of the page shows a green tick.
-3. Press **Run esp_prov** in step 2.
+3. Press **Run esp_prov** in step 2. If you do not press it, the page starts
+   `esp_prov` itself after 5 seconds.
 4. Watch. The other steps complete by themselves. This takes about one minute.
 
 Other things you can do:
 
 - **Type in the right-hand terminal.** It is a root shell on the Linux machine.
   You can try `bluetoothctl`, `ping` and `wget`.
+- **Read the grey lines in the right-hand terminal.** They are messages of
+  the Linux kernel. The first ones are its boot log.
 - **Read the log under the terminals.** It lists every Bluetooth message and
   WiFi frame that goes between the two machines. The buttons **Bluetooth** and
   **WiFi** show only one kind.
@@ -137,17 +142,16 @@ node test.mjs --site site    # Run the test on that copy.
 
 Do steps 1 to 4 of the build first.
 
-- `build-site.mjs` copies only the files that the site needs: 27 files, about
-  80 MiB in total. These are the files that the page loads, the licence texts
-  and `demo.lock.json`. Most of that is the disk of the Linux machine (24 MiB), the
-  Linux kernel (13 MiB) and two firmware files with debug information (27 MiB).
+- `build-site.mjs` copies only the files that the site needs: 26 files, about
+  61 MiB in total. These are the files that the page loads, the licence texts
+  and `demo.lock.json`. Most of that is the disk of the Linux machine (19 MiB),
+  the Linux kernel (13 MiB) and one firmware file with debug information
+  (13 MiB).
 - If `site` already exists and `build-site.mjs` made it, the script replaces
   the whole directory. If `site` contains other files, the script stops and
   changes nothing.
 - `test.mjs --site` serves the copy from the path
   `/esp-emulator-demos/provisioning/`, as GitHub Pages does.
-- The web server must support HTTP range requests, because the Linux machine
-  reads its system image in parts. GitHub Pages supports them.
 
 The workflow `.github/workflows/pages.yml` in this repository does all of
 this and publishes the result with GitHub Pages.
@@ -193,8 +197,9 @@ The files:
 
 - **Linux cannot install anything when the page loads.** Its only network is
   the link to the ESP32. So `setup.mjs` starts Linux once on your computer and
-  installs BlueZ, Python and `esp_prov` there. It saves the result as one
-  compressed disk file. The page loads this file into memory. Changes that
+  installs BlueZ, Python and `esp_prov` there. It removes the parts of Python
+  that `esp_prov` never loads, to keep the download small. It saves the result
+  as one compressed disk file. The page loads this file into memory. Changes that
   Linux makes stay in memory and are lost when you reload the page.
 - **Linux must calculate the checksums itself.** Each network packet contains
   a checksum. The network card of unkernel expects another program to
@@ -207,10 +212,12 @@ The files:
   gateway. The page calls `wifi_set_host_link(true)` to turn both off. Then
   only Linux answers. Without this call, the firmware gets two different
   answers.
-- **The page loads one ELF file for each firmware version.** The emulator must
+- **The page loads the ELF file of version 1.0.0 only.** The emulator must
   know the symbols of the running firmware to emulate Bluetooth. It finds the
   right ELF file by a checksum that the firmware image contains. For this
-  reason the ELF files must not be changed or stripped.
+  reason the ELF file must not be changed or stripped. Version 2.0.0 starts
+  with its WiFi settings and never turns Bluetooth on, so the page does not
+  need its ELF file. A firmware that uses Bluetooth after the update needs it.
 - **The update uses plain HTTP.** The server is on the same emulated network.
   The firmware sets `CONFIG_ESP_HTTPS_OTA_ALLOW_HTTP` to allow this. Do not do
   this in a real product.
