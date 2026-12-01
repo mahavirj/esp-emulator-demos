@@ -1,0 +1,132 @@
+<!doctype html>
+<!--
+  SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+  SPDX-License-Identifier: Apache-2.0
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ESP-EMU + Linux: provisioning and update</title>
+<link rel="stylesheet" href="xterm/css/xterm.css">
+<style>
+  :root {
+    --bg: #f4f2ee; --panel: #ffffff; --ink: #1d1c1a; --muted: #6b6860; --line: #dedbd3;
+    --term: #16171a; --chip: #b3401f; --linux: #1f6f8b; --ok: #2f7d4f; --wait: #a06a00; --bad: #b3261e; --ble: #5b4bb5;
+    --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #131416; --panel: #1b1d20; --ink: #e9e7e2; --muted: #9a978f; --line: #2c2f33;
+            --term: #0d0e10; --chip: #f08a63; --linux: #6cc3df; --ok: #6fcf97; --wait: #e2b04a; --bad: #f2867f; --ble: #a99cf0; }
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.45 system-ui, sans-serif; }
+
+  /* One screen: the terminals take what the title, the steps and the log leave. */
+  main { height: 100vh; min-height: 560px; display: flex; flex-direction: column; gap: 10px; padding: 12px 16px; }
+  .top { display: flex; align-items: baseline; gap: 6px 14px; flex-wrap: wrap; }
+  h1 { font-size: 17px; margin: 0; font-weight: 650; }
+  .lede { margin: 0; color: var(--muted); font-size: 13px; }
+
+  .steps { flex: none; display: grid; grid-template-columns: repeat(5, 1fr); list-style: none; margin: 0; padding: 0;
+           background: var(--panel); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; counter-reset: step; }
+  .steps li { counter-increment: step; display: grid; grid-template-columns: auto 1fr; gap: 0 9px; align-items: center;
+              padding: 8px 12px; border-left: 1px solid var(--line); border-top: 3px solid transparent; color: var(--muted); min-width: 0; }
+  .steps li:first-child { border-left: 0; }
+  .steps li::before { content: counter(step); grid-row: span 2; width: 22px; height: 22px; border-radius: 50%; border: 1.5px solid currentColor;
+                      display: grid; place-items: center; font-size: 12px; font-weight: 600; }
+  .steps b { font-weight: 600; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .steps small { font: 12px var(--mono); min-height: 1.5em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .steps li[data-s="next"] { color: var(--ink); border-top-color: var(--wait); }
+  .steps li[data-s="next"]::before { border-color: var(--wait); color: var(--wait); }
+  .steps li[data-s="done"] { color: var(--ink); }
+  .steps li[data-s="done"]::before { content: "✓"; background: var(--ok); border-color: var(--ok); color: var(--panel); }
+  /* The one thing the workflow needs from its user sits in the step it belongs to. */
+  .steps #provision { display: none; justify-self: start; }
+  .steps li[data-s="next"] #provision { display: inline-block; }
+  .steps li[data-s="next"] #provision + small { display: none; }
+
+  section { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; min-width: 0;
+            display: flex; flex-direction: column; }
+  section > header { flex: none; display: flex; align-items: center; gap: 10px; padding: 6px 12px; border-bottom: 1px solid var(--line); min-height: 38px; }
+  section h2 { font-size: 14px; margin: 0; font-weight: 650; white-space: nowrap; }
+  .machines { flex: 1 1 0; min-height: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .chip h2 { color: var(--chip); } .linux h2 { color: var(--linux); }
+  .addr { font: 12px var(--mono); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  /* The state keeps its room; the description beside it gives way. */
+  .state { margin-left: auto; flex: none; max-width: 60%; font-size: 12px; color: var(--wait); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .state[data-s="ok"] { color: var(--ok); } .state[data-s="bad"] { color: var(--bad); }
+  .term { flex: 1 1 0; min-height: 0; background: var(--term); padding: 6px 4px 6px 8px; }
+
+  button { font: inherit; font-size: 12px; padding: 3px 10px; border: 1px solid var(--line); border-radius: 6px;
+           background: transparent; color: var(--ink); cursor: pointer; white-space: nowrap; }
+  button.primary { border-color: var(--linux); background: var(--linux); color: var(--panel); font-weight: 600; padding: 2px 10px; }
+  button:hover:not(:disabled) { border-color: var(--muted); } button:disabled { opacity: .45; cursor: default; }
+
+  .link { flex: none; }
+  .filter { margin-left: auto; display: flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+  .filter button { border: 0; border-radius: 0; color: var(--muted); }
+  .filter button[aria-pressed="true"] { background: var(--line); color: var(--ink); }
+  #log { height: 128px; min-height: 44px; max-height: 60vh; resize: vertical; overflow-y: auto; font: 12px/1.6 var(--mono); padding: 4px 12px; }
+  #log div { display: grid; grid-template-columns: 7ch 13ch 5ch 1fr auto; gap: 10px; white-space: nowrap; }
+  #log[data-show="ble"] .wifi, #log[data-show="wifi"] .ble { display: none; }
+  #log .t { color: var(--muted); text-align: right; }
+  #log .to-linux .dir { color: var(--chip); } #log .to-chip .dir { color: var(--linux); }
+  #log .medium { color: var(--muted); } #log .ble .medium { color: var(--ble); }
+  #log .what { overflow: hidden; text-overflow: ellipsis; }
+  #log .n { color: var(--muted); }
+  .empty { color: var(--muted); }
+
+  @media (max-width: 900px) {
+    main { height: auto; }
+    .steps, .machines { grid-template-columns: 1fr; }
+    .steps li { border-left: 0; border-top: 1px solid var(--line); }
+    .term { flex: none; height: 320px; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <div class="top">
+    <h1>An emulated ESP32 provisioned and updated by a Linux machine</h1>
+    <p class="lede">Both run in this tab, joined by Bluetooth LE and WiFi. Nothing leaves the page.</p>
+  </div>
+
+  <ol class="steps">
+    <li id="step-advertising" data-s="next"><b>Advertising over BLE</b><small></small></li>
+    <li id="step-provisioned"><b>Provisioned by esp_prov</b>
+      <button id="provision" class="primary" disabled>Run esp_prov</button><small></small></li>
+    <li id="step-address"><b>Address from Linux</b><small></small></li>
+    <li id="step-updated"><b>Update installed</b><small></small></li>
+    <li id="step-running"><b>New firmware running</b><small></small></li>
+  </ol>
+
+  <div class="machines">
+    <section class="chip">
+      <header><h2 id="chip-name">ESP32</h2><span class="addr" id="chip-addr"></span>
+        <span class="state" id="chip-state">loading</span>
+        <button id="restart" disabled title="Load the flash image as built: unprovisioned, at the first version">Start over</button></header>
+      <div class="term" id="chip-term"></div>
+    </section>
+    <section class="linux">
+      <header><h2>Linux</h2><span class="addr" id="linux-addr">Alpine on unkernel</span>
+        <span class="state" id="linux-state">loading</span>
+        <button id="ping" disabled title="Run ping in the Linux shell">Ping the chip</button></header>
+      <div class="term" id="linux-term"></div>
+    </section>
+  </div>
+
+  <section class="link">
+    <header><h2>Between the two</h2><span class="addr" id="link-count">nothing yet</span>
+      <span class="filter" role="group" aria-label="What the log shows">
+        <button data-show="all" aria-pressed="true">All</button><button data-show="ble" aria-pressed="false">Bluetooth</button><button data-show="wifi" aria-pressed="false">WiFi</button>
+      </span></header>
+    <div id="log" data-show="all"><div class="empty">Bluetooth messages and WiFi frames between the two appear here.</div></div>
+  </section>
+</main>
+<script src="xterm/lib/xterm.js"></script>
+<script src="xterm-fit/lib/xterm-addon-fit.js"></script>
+<script type="module" src="main.js"></script>
+</body>
+</html>
