@@ -1,0 +1,76 @@
+# Build every demo into one static site and publish it with GitHub Pages.
+# The build is each demo's own README steps; the site is tested before it goes out.
+name: Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+env:
+  # ESP-IDF release/v6.1, by digest: the firmware is built with exactly this.
+  IDF_IMAGE: espressif/idf@sha256:256c3ceab7b16a81f4866194aaecbff1d0ab97f7673d8f90b6dde29026eae4d1
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The firmware step runs a container, as root, on this checkout.
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          # The version the demo is built and tested with.
+          node-version: 25
+          cache: npm
+          cache-dependency-path: provisioning/package-lock.json
+
+      - name: "provisioning: emulator package and Linux guest"
+        working-directory: provisioning
+        run: |
+          npm ci --ignore-scripts
+          node setup.mjs
+
+      - name: "provisioning: firmware"
+        run: docker run --rm -v "$PWD:/work" -w /work/provisioning "$IDF_IMAGE" firmware/build.sh
+
+      - name: Site
+        run: |
+          mkdir _site
+          cp index.html _site/
+          node provisioning/build-site.mjs _site/provisioning
+
+      - name: "provisioning: test the site"
+        working-directory: provisioning
+        run: |
+          npx playwright install --with-deps chromium
+          node --test ble-central.test.mjs
+          node test.mjs --site ../_site/provisioning
+
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    # A run started by hand on another branch builds and tests, and stops there.
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

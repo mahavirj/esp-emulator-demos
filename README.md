@@ -1,0 +1,44 @@
+# ESP Emulator demos
+
+This repository contains demos for [ESP-EMU](https://github.com/espressif/esp-emulator).
+ESP-EMU is an emulator: it runs firmware for ESP32-series chips without the
+real hardware.
+
+Each demo runs in a browser tab. You do not install anything.
+
+| Demo | What it shows |
+|---|---|
+| [`provisioning/`](provisioning/) | An ESP32-C3 and a Linux machine run in the same tab. Linux sets up the WiFi of the ESP32 over Bluetooth LE. Then Linux gives it an IP address and a firmware update. |
+
+## How the repository is organised
+
+- Each demo has its own directory and its own `README.md`. The README tells
+  you how to use the demo, how to build it and how it works.
+- `index.html` is the start page of the website. It links to each demo.
+- `.github/workflows/pages.yml` builds all demos, tests them and publishes
+  them with GitHub Pages.
+
+## The website
+
+GitHub Pages publishes a repository at this address:
+
+`https://<owner>.github.io/esp-emulator-demos/`
+
+`<owner>` is the GitHub user or organisation that owns the repository. The
+provisioning demo is then at
+`https://<owner>.github.io/esp-emulator-demos/provisioning/`.
+
+To turn the website on, open the repository on GitHub. Go to **Settings**,
+then **Pages**, and set **Source** to **GitHub Actions**. After that, the
+workflow publishes the site each time someone pushes to the `main` branch.
+
+## Licence
+
+The files in this repository have the Apache License 2.0. See [LICENSE](LICENSE).
+
+The published website also contains software that this repository only
+downloads during the build. This software has other licences. For example,
+the Linux kernel, BusyBox and BlueZ have the GPL-2.0 licence. The website of
+each demo has a directory `licenses/` with the licence texts, and a lock file
+that lists exactly what was downloaded. The README of each demo explains the
+parts.

@@ -1,0 +1,41 @@
+<!doctype html>
+<!--
+  SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+  SPDX-License-Identifier: Apache-2.0
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ESP Emulator demos</title>
+<style>
+  :root { --bg: #f4f2ee; --panel: #ffffff; --ink: #1d1c1a; --muted: #6b6860; --line: #dedbd3; --link: #1f6f8b; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #131416; --panel: #1b1d20; --ink: #e9e7e2; --muted: #9a978f; --line: #2c2f33; --link: #6cc3df; }
+  }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.5 system-ui, sans-serif; }
+  main { max-width: 760px; margin: 0 auto; padding: 40px 16px; }
+  h1 { font-size: 22px; margin: 0 0 6px; }
+  p { margin: 0 0 20px; color: var(--muted); }
+  a { color: var(--link); }
+  .demo { display: block; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; text-decoration: none; }
+  .demo b { display: block; color: var(--link); margin-bottom: 2px; }
+  .demo span { color: var(--ink); }
+  footer { margin-top: 24px; font-size: 13px; color: var(--muted); }
+</style>
+</head>
+<body>
+<main>
+  <h1>ESP Emulator demos</h1>
+  <p>Firmware for ESP32-series chips, running in this browser on
+    <a href="https://github.com/espressif/esp-emulator">ESP-EMU</a>. Nothing to install.</p>
+  <a class="demo" href="provisioning/">
+    <b>Provisioning and update</b>
+    <span>An emulated ESP32-C3 beside a Linux machine in the same tab: Linux provisions it over Bluetooth LE,
+      gives it its WiFi address and serves it a firmware update.</span>
+  </a>
+  <footer>Needs a current Chrome, Edge, Firefox or Safari.
+    Sources: <a href="https://github.com/mahavirj/esp-emulator-demos">esp-emulator-demos</a>.</footer>
+</main>
+</body>
+</html>
