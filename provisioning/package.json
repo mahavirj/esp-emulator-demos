@@ -1,0 +1,23 @@
+{
+  "name": "esp-emulator-demo-provisioning",
+  "private": true,
+  "type": "module",
+  "description": "An emulated ESP32 provisioned over Bluetooth LE and updated over WiFi by a Linux guest (unkernel) in the same browser tab",
+  "scripts": {
+    "setup": "node setup.mjs",
+    "serve": "node serve.mjs",
+    "site": "node build-site.mjs",
+    "test": "node --test ble-central.test.mjs && node test.mjs"
+  },
+  "dependencies": {
+    "unkernel": "0.3.0-261129-61519ce",
+    "xterm": "5.3.0",
+    "xterm-addon-fit": "0.8.0"
+  },
+  "devDependencies": {
+    "playwright": "1.63.0"
+  },
+  "engines": {
+    "node": ">=24"
+  }
+}

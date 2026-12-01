@@ -1,0 +1,4 @@
+.cache/
+node_modules/
+# Where the README has build-site.mjs put the site.
+site/
