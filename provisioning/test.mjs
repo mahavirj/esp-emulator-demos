@@ -58,6 +58,8 @@ try {
   await page.goto(URL_ROOT)
   check(await until((d) => d.linuxReady, 120_000), 'Linux boots from the prepared disk and starts udhcpd, httpd and BlueZ')
   check(await page.evaluate(() => window.demo.kernel.some((l) => /Run \/init as init process/.test(l))), 'the Linux terminal shows the kernel\'s boot log')
+  // Unanswered, that request holds every command in the guest back for three seconds.
+  check(await page.evaluate(() => window.demo.leased), 'the guest had its address at boot, by the answer to its own DHCP request')
   check(await until((d) => d.steps.advertising && d.version !== null, 120_000), 'the firmware starts unprovisioned and advertises')
   const { version, service } = await page.evaluate(() => ({ version: window.demo.version, service: window.demo.service }))
   check(version === info.version, `it runs version ${info.version} (it says ${version})`)

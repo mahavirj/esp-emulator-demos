@@ -5,9 +5,11 @@
 // against demo.lock.json: the emulator's WebAssembly package, and the Linux
 // guest. The guest's only NIC is the link to the emulated chip, so nothing can
 // be installed from inside it: what it needs is installed here, once, into a
-// data disk the page then boots from, kept as one compressed file.
+// data disk the page then boots from. That disk and the Alpine image are kept
+// as compressed files, one for each part of guest-disk.mjs: each is cut by
+// when the guest reads it.
 //
-//   node setup.mjs            -> .cache/alpine.erofs, .cache/guest.kwsparse.gz
+//   node setup.mjs            -> .cache/alpine.*.kwsparse.gz, .cache/guest.*.kwsparse.gz
 //                                and, for an emulator release, .cache/pkg/
 //   node setup.mjs --update   resolve the Alpine packages again, take the hashes
 //                             of what is downloaded and of the emulator's
@@ -18,21 +20,22 @@
 
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { gzipSync } from 'node:zlib'
-import { bundledBoot, bundledKernelUrl, CowDisk, createKernel, fetchDistro, nodeFs, readKwsparse, SparseBase } from 'unkernel'
-import { HTTP_PORT, rootShell, UPDATE_DIR, WWW_ROOT } from './linux.mjs'
+import { bundledBoot, bundledKernelUrl, CowDisk, createKernel, decodeKwsparse, FakeGattCentral, fetchDistro, kwsparseHeader, nodeFs, readKwsparse, SparseBase, VirtualLeController } from 'unkernel'
+import { BLOCK, DISK_PARTS, DISKS, diskPartFile } from './guest-disk.mjs'
+import { bootLinux, HTTP_PORT, rootShell, UPDATE_DIR, WWW_ROOT } from './linux.mjs'
 import { emulatorPackageDir } from './serve.mjs'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const CACHE = join(HERE, '.cache')
 const DOWNLOADS = join(CACHE, 'downloads')
 const LOCK = join(HERE, 'demo.lock.json')
-const DISTRO = join(CACHE, 'alpine.erofs')
-const DISK = join(CACHE, 'guest.kwsparse.gz')
+/** A part of a disk of guest-disk.mjs, as the page fetches it. */
+const partFile = (disk, part) => join(CACHE, diskPartFile(disk, part))
 /**
  * What the packages install and esp_prov over Bluetooth never loads, a fifth
  * of the disk the page downloads: Python's installer, documentation, GUI, test
@@ -140,6 +143,50 @@ async function guest(options) {
     await vm.exited
   }
   return { root, poweroff }
+}
+
+/**
+ * Each disk cut into DISK_PARTS, each part a kwsparse image. The guest is
+ * started from the disks as the page starts it, and the blocks it reads are
+ * noted: until Linux is ready with a login shell, then while esp_prov runs. A
+ * part holds the blocks its stage read, the all-zero ones too; the last holds
+ * every other block with content.
+ * @param {Record<string, { size: number, blocks: Map<number, Uint8Array> }>} disks  by their names in DISKS
+ * @returns {Promise<Record<string, Buffer[]>>}
+ */
+async function diskParts(disks) {
+  let stage = 0
+  const read = {}
+  const noting = (name) => {
+    const whole = new SparseBase(disks[name].size, disks[name].blocks)
+    read[name] = [new Set(), new Set()]
+    return new CowDisk({
+      size: whole.size,
+      read(off, len) {
+        for (let block = Math.floor(off / BLOCK); block * BLOCK < off + len; block++) read[name][stage].add(block)
+        return whole.read(off, len)
+      },
+    })
+  }
+  const bluetooth = new VirtualLeController({ central: new FakeGattCentral(), label: 'setup' })
+  const { vm } = await bootLinux({ createKernel, distro: noting('alpine'), disk: noting('guest'), toChip() {}, bluetooth })
+  await vm.exec('sh', ['-lc', 'true'], { user: 'root' })
+  stage = 1
+  // Nothing advertises here: esp_prov loads, scans and gives up, which is most of what it reads.
+  await vm.exec('esp_prov', ['--transport', 'ble', '--service_name', 'PROV_NOBODY', '--sec_ver', '2', '--sec2_username', 'x', '--sec2_pwd', 'x', '--ssid', 'x', '--passphrase', 'x'], { user: 'root' })
+  vm.write('poweroff\n')
+  await vm.exited
+
+  const zeros = new Uint8Array(BLOCK)
+  return Object.fromEntries(Object.entries(disks).map(([name, { size, blocks }]) => {
+    const taken = new Set()
+    const part = (wanted) => {
+      const indices = [...wanted].filter((block) => !taken.has(block)).sort((a, b) => a - b)
+      for (const block of indices) taken.add(block)
+      return Buffer.concat([kwsparseHeader(size, BLOCK, indices), ...indices.map((block) => blocks.get(block) ?? zeros)])
+    }
+    return [name, [...read[name].map(part), part(blocks.keys())]]
+  }))
 }
 
 /**
@@ -257,20 +304,27 @@ exec python3 ${prov}/tool/esp_prov/esp_prov.py "$@"
   // Blocks of removed files are data on the disk until the file system gives them back.
   await root('sync && fstrim /data')
   await poweroff()
-  const { parts } = await disk.exportParts()
+  const { parts: exported } = await disk.exportParts()
+
+  console.log('Cutting the disks by when the guest reads them')
+  if (image.length % BLOCK) throw new Error(`the Alpine image is ${image.length} bytes, not a whole number of ${BLOCK}-byte blocks`)
+  const installed = decodeKwsparse(await new Blob(exported).arrayBuffer())
+  const parts = await diskParts({
+    alpine: { size: image.length, blocks: new Map(Array.from({ length: image.length / BLOCK }, (_, i) => [i, image.subarray(i * BLOCK, (i + 1) * BLOCK)])) },
+    guest: { size: installed.size, blocks: installed.map() },
+  })
   // The image, the disk made on it and the lock that describes the disk
-  // replace the ones before only once the disk is whole.
-  writeFileSync(`${DISK}.tmp`, gzipSync(Buffer.from(await new Blob(parts).arrayBuffer()), { level: 9 }))
-  writeFileSync(`${DISTRO}.tmp`, image)
-  renameSync(`${DISTRO}.tmp`, DISTRO)
-  renameSync(`${DISK}.tmp`, DISK)
+  // replace the ones before only once both are whole.
+  const written = DISKS.flatMap((name) => DISK_PARTS.map((part, i) => [partFile(name, part), parts[name][i]]))
+  for (const [file, bytes] of written) writeFileSync(`${file}.tmp`, gzipSync(bytes, { level: 9 }))
+  for (const [file] of written) renameSync(`${file}.tmp`, file)
   if (update) writeFileSync(LOCK, JSON.stringify(lock, null, 2) + '\n')
   rmSync(stage, { recursive: true, force: true })
 
   const locked = new Set([...apks, ...Object.values(files)])
   if (lock.emulator.url) locked.add(downloaded(lock.emulator.url))
   for (const stale of readdirSync(DOWNLOADS)) if (!locked.has(join(DOWNLOADS, stale))) rmSync(join(DOWNLOADS, stale))
-  console.log(`Ready: ${DISK}`)
+  for (const [file] of written) console.log(`Ready: ${file}, ${(statSync(file).size / 1e6).toFixed(1)} MB`)
 }
 
 main().then(() => process.exit(0), (e) => {

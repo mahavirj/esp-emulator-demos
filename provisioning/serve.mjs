@@ -16,6 +16,7 @@ import { createServer } from 'node:http'
 import { basename, dirname, extname, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
+import { DISK_PARTS, DISKS, diskPartFile } from './guest-disk.mjs'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 
@@ -55,12 +56,12 @@ const SOURCES = [
 
 /** Every file of the site, by its path under the site's root. Only these are served or copied. */
 const PATHS = [
-  'index.html', 'main.js', 'emu-worker.js', 'linux.mjs', 'ble-central.mjs', 'frames.mjs',
+  'index.html', 'main.js', 'emu-worker.js', 'linux.mjs', 'guest-disk.mjs', 'ble-central.mjs', 'frames.mjs',
   'pkg/esp_emu.js', 'pkg/esp_emu_bg.wasm',
   // What unkernel's browser entry loads for a guest with no display, sound or GL.
   'unkernel/web.mjs', 'unkernel/_chunks/core.mjs', 'unkernel/unkernel.wasm',
   'xterm/lib/xterm.js', 'xterm/css/xterm.css', 'xterm-fit/lib/xterm-addon-fit.js',
-  'cache/alpine.erofs', 'cache/guest.kwsparse.gz',
+  ...DISKS.flatMap((disk) => DISK_PARTS.map((part) => `cache/${diskPartFile(disk, part)}`)),
   // What a host of the site passes on with the binaries: their licences, and what the guest's disk was made of.
   'licenses/esp-emu/LICENSE', 'licenses/unkernel/LICENSE', 'licenses/unkernel/LICENSE-MIT', 'licenses/unkernel/THIRD-PARTY.md',
   'licenses/xterm/LICENSE',

@@ -7,9 +7,10 @@
 // controller of the guest's hci0.
 
 // Every URL is relative: the page works from whatever path a host gives it.
-import { checkSupport, ConsoleRouter, CowDisk, createKernel, GattError, readKwsparse, SparseBase, VirtualLeController } from './unkernel/web.mjs'
+import { checkSupport, ConsoleRouter, CowDisk, createKernel, GattError, readKwsparse, VirtualLeController } from './unkernel/web.mjs'
 import { EmulatorGattCentral } from './ble-central.mjs'
 import { describe } from './frames.mjs'
+import { DISK_PARTS, DISKS, diskPartFile, PartedBase } from './guest-disk.mjs'
 import { bootLinux, GATEWAY, PROMPT_OSC } from './linux.mjs'
 
 const $ = (id) => document.getElementById(id)
@@ -379,14 +380,6 @@ const kernelLog = new ConsoleRouter({
   },
 })
 
-/** A disk image that is whole in memory, as a disk the kernel takes. */
-function memoryDisk(image) {
-  const bytes = new Uint8Array(image)
-  const blocks = new Map()
-  for (let i = 0; i * 4096 < bytes.length; i++) blocks.set(i, bytes.subarray(i * 4096, (i + 1) * 4096))
-  return new CowDisk(new SparseBase(bytes.length, blocks))
-}
-
 async function main() {
   const support = await checkSupport()
   if (!support.ok) throw new Error(support.problems.join('; '))
@@ -396,24 +389,40 @@ async function main() {
     if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`)
     return res.arrayBuffer()
   }
+  // Fetched with the rest: createKernel would fetch it only when called.
+  const kernel = bytes('unkernel/unkernel.wasm').then((wasm) => WebAssembly.compile(wasm))
+  // A failure is reported where the kernel is awaited.
+  kernel.catch(() => {})
   const info = JSON.parse(new TextDecoder().decode(await bytes('firmware/firmware.json')))
   $('chip-name').textContent = info.chip.toUpperCase().replace('ESP32', 'ESP32-').replace(/-$/, '')
   // The chip starts as soon as its files are here, while Linux is still on its
   // way. Nothing it does before it is provisioned needs Linux, and
   // provisioning itself comes from Linux.
   startChip(info.chip, Promise.all([info.flash, ...(info.elfs ?? [])].map((file) => bytes(`firmware/${file}`))))
-  const [update, disk, image] = await Promise.all([info.update && bytes(`firmware/${info.update}`), bytes('cache/guest.kwsparse.gz'), bytes('cache/alpine.erofs')])
+  // Linux boots on the first part of each disk. The parts after it are
+  // fetched from then on, one stage at a time in the order the guest reads
+  // them, so that none slows down what is needed sooner.
+  const stage = (part) => Promise.all(DISKS.map(async (disk) => readKwsparse(await bytes(`cache/${diskPartFile(disk, part)}`))))
+  const stages = [stage(DISK_PARTS[0])]
+  const [update, first] = await Promise.all([info.update && bytes(`firmware/${info.update}`), stages[0], kernel])
+  for (const part of DISK_PARTS.slice(1)) stages.push(stages.at(-1).then(() => stage(part)))
+  // A part that fails after the boot leaves Linux running on a disk it cannot read: that stays on show.
+  let partFailed = false
+  Promise.all(stages).catch((e) => {
+    partFailed = true
+    fail('linux', e)
+  })
+  // The guest's writes stay in memory, so each load starts from the disks as setup.mjs left them.
+  const disks = Object.fromEntries(DISKS.map((disk, i) => [disk, new CowDisk(new PartedBase(first[i].size, stages.map(async (images) => (await images)[i].map())))]))
 
   linux = await bootLinux({
     createKernel,
-    // The image in one request and in memory. By its URL unkernel reads it in
-    // ranges, which a host that compresses responses answers in its own way.
-    distro: memoryDisk(image),
-    // The disk as setup.mjs left it; the guest's writes stay in memory, so each load starts from it.
-    disk: new CowDisk(SparseBase.fromKwsparse(await readKwsparse(disk))),
+    kernel,
+    distro: disks.alpine,
+    disk: disks.guest,
     bluetooth: new VirtualLeController({ central, label: 'ESP-EMU' }),
     update: update && new Uint8Array(update),
-    onStep: (what) => setState('linux-state', what),
+    onStep: (what) => partFailed || setState('linux-state', what),
     onConsole: (bytes) => kernelLog.write(bytes),
     toChip(frame) {
       logFrame('toChip', frame)
@@ -421,6 +430,7 @@ async function main() {
     },
   })
   demo.vm = linux.vm
+  demo.leased = linux.leased
   pipeToTerminal(linux.daemons.udhcpd.output, true)
   pipeToTerminal(linux.daemons.httpd.output, true, 'httpd: ')
 
@@ -436,7 +446,7 @@ async function main() {
   $('provision').onclick = runProvision
   $('ping').onclick = () => shell.write(`ping -c 3 ${demo.chipIp}\n`)
   $('linux-addr').textContent = `${GATEWAY} · BlueZ, udhcpd, httpd${info.update_version ? ` with firmware ${info.update_version}` : ''}`
-  setState('linux-state', 'running', 'ok')
+  if (!partFailed) setState('linux-state', 'running', 'ok')
   demo.linuxReady = true
   showSteps()
   countDownWhenReady()

@@ -7,7 +7,7 @@
     "setup": "node setup.mjs",
     "serve": "node serve.mjs",
     "site": "node build-site.mjs",
-    "test": "node --test ble-central.test.mjs && node test.mjs"
+    "test": "node --test ble-central.test.mjs guest-disk.test.mjs linux.test.mjs && node test.mjs"
   },
   "dependencies": {
     "unkernel": "0.3.0-261129-61519ce",

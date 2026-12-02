@@ -89,8 +89,12 @@ What each step does:
 1. `npm ci` installs the exact versions that `package-lock.json` lists.
 2. `node setup.mjs` checks the emulator files. It also downloads Alpine Linux
    and the programs the Linux machine needs, checks every file, and installs
-   them into one disk file, `.cache/guest.kwsparse.gz`. This takes about one
-   minute.
+   them into the disk of the Linux machine. Then it starts Linux once more,
+   to see which blocks of its two disks Linux reads and when. The two disks
+   are the Alpine image and the disk with the installed programs. It saves
+   each disk as three files in `.cache/`: `alpine.boot.kwsparse.gz`,
+   `alpine.provision.kwsparse.gz`, `alpine.rest.kwsparse.gz`, and the same
+   three names with `guest`. All of this takes about two minutes.
 3. `export.sh` is part of ESP-IDF.
 4. `firmware/build.sh` writes its results to `.cache/firmware/esp32c3/`.
 5. `node serve.mjs` only accepts connections from your own computer. Use
@@ -125,8 +129,10 @@ First install the test browser once: `npx playwright install chromium`.
   - `--headed` shows the browser window.
   - `--log` prints everything that went between the two machines.
   - `--screenshot FILE` saves a picture of the page at the end.
-- `node --test ble-central.test.mjs` tests only the Bluetooth code. It does
-  not need the emulator or Linux. It takes less than a second.
+- `node --test ble-central.test.mjs guest-disk.test.mjs linux.test.mjs` runs
+  the small tests: the Bluetooth code, the disk in parts, and the answer to
+  the DHCP request of Linux. They do not need the emulator or Linux. They take
+  less than a second.
 - `npm test` runs both.
 
 ## How to put it on a website
@@ -142,11 +148,11 @@ node test.mjs --site site    # Run the test on that copy.
 
 Do steps 1 to 4 of the build first.
 
-- `build-site.mjs` copies only the files that the site needs: 26 files, about
+- `build-site.mjs` copies only the files that the site needs: 31 files, about
   61 MiB in total. These are the files that the page loads, the licence texts
-  and `demo.lock.json`. Most of that is the disk of the Linux machine (19 MiB),
-  the Linux kernel (13 MiB) and one firmware file with debug information
-  (13 MiB).
+  and `demo.lock.json`. Most of that is the two disks of the Linux machine
+  (23 MiB), the Linux kernel (13 MiB) and one firmware file with debug
+  information (13 MiB).
 - If `site` already exists and `build-site.mjs` made it, the script replaces
   the whole directory. If `site` contains other files, the script stops and
   changes nothing.
@@ -184,6 +190,7 @@ The files:
 | `emu-worker.js` | Runs the ESP32 in a Web Worker, so the page stays responsive. |
 | `ble-central.mjs` | The Bluetooth code. It does what a phone app does with a Bluetooth LE device: it finds the services of the device, reads and writes their values and receives notifications. Bluetooth calls this a GATT client. |
 | `linux.mjs` | Starts the Linux machine and the programs in it: `udhcpd` (gives IP addresses), `httpd` (serves the update) and BlueZ. |
+| `guest-disk.mjs` | The two disks of the Linux machine, each in three parts. Linux can start when only the first part of each disk is there. |
 | `frames.mjs` | Makes one line of text from a network frame, for the log. |
 | `setup.mjs` | Prepares the emulator and the disk of the Linux machine. |
 | `demo.lock.json` | Lists every downloaded file with its checksum. |
@@ -191,16 +198,28 @@ The files:
 | `vendor/esp-emu/` | The emulator build that the demo uses for now. |
 | `serve.mjs` | Lists the files of the site and serves them on your computer. |
 | `build-site.mjs` | Copies the same files into a directory for a website. |
-| `test.mjs`, `ble-central.test.mjs` | The tests. |
+| `test.mjs`, `*.test.mjs` | The tests. |
 
 ### Details for people who change the code
 
 - **Linux cannot install anything when the page loads.** Its only network is
   the link to the ESP32. So `setup.mjs` starts Linux once on your computer and
   installs BlueZ, Python and `esp_prov` there. It removes the parts of Python
-  that `esp_prov` never loads, to keep the download small. It saves the result
-  as one compressed disk file. The page loads this file into memory. Changes that
-  Linux makes stay in memory and are lost when you reload the page.
+  that `esp_prov` never loads, to keep the download small. The page loads the
+  disk into memory. Changes that Linux makes stay in memory and are lost when
+  you reload the page.
+- **Each disk comes in three parts, so that Linux starts early.** Linux has
+  two disks: the Alpine image (4 MB) and the disk with the installed programs
+  (20 MB). Linux reads only 3 MB of them until it is ready, and `esp_prov`
+  reads another 10 MB. So `setup.mjs` starts Linux once, runs `esp_prov`
+  once, and notes every block that they read. For each disk it writes three
+  files: the blocks that the start reads (`boot`), the blocks that `esp_prov`
+  reads after that (`provision`), and all other blocks (`rest`). The page
+  starts Linux when it has the two `boot` files. During that time it
+  downloads the `provision` files, and then the `rest` files. If Linux reads
+  a block that is not there yet, only this read waits. Nothing fails. If you
+  change what Linux runs when it starts, run `node setup.mjs` again. If you
+  do not, the page still works, but Linux waits for more of the disks.
 - **Linux must calculate the checksums itself.** Each network packet contains
   a checksum. The network card of unkernel expects another program to
   calculate it and to split large TCP packets. (This is called offload.) Here

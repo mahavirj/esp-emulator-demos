@@ -9,6 +9,18 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>ESP-EMU + Linux: provisioning and update</title>
 <link rel="stylesheet" href="xterm/css/xterm.css">
+<!-- Asked for with the page, not when the scripts before them have loaded: the
+     scripts main.js imports, and what Linux needs before it can boot. -->
+<link rel="modulepreload" href="unkernel/web.mjs">
+<link rel="modulepreload" href="unkernel/_chunks/core.mjs">
+<link rel="modulepreload" href="guest-disk.mjs">
+<link rel="modulepreload" href="linux.mjs">
+<link rel="modulepreload" href="ble-central.mjs">
+<link rel="modulepreload" href="frames.mjs">
+<link rel="preload" as="fetch" crossorigin href="unkernel/unkernel.wasm">
+<link rel="preload" as="fetch" crossorigin href="cache/alpine.boot.kwsparse.gz">
+<link rel="preload" as="fetch" crossorigin href="cache/guest.boot.kwsparse.gz">
+<link rel="preload" as="fetch" crossorigin href="firmware/firmware.json">
 <style>
   :root {
     --bg: #f4f2ee; --panel: #ffffff; --ink: #1d1c1a; --muted: #6b6860; --line: #dedbd3;

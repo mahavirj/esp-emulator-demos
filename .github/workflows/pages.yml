@@ -53,7 +53,7 @@ jobs:
         working-directory: provisioning
         run: |
           npx playwright install --with-deps chromium
-          node --test ble-central.test.mjs
+          node --test ble-central.test.mjs guest-disk.test.mjs linux.test.mjs
           node test.mjs --site ../_site/provisioning
 
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
