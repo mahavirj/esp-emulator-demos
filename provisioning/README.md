@@ -149,10 +149,9 @@ node test.mjs --site site    # Run the test on that copy.
 Do steps 1 to 4 of the build first.
 
 - `build-site.mjs` copies only the files that the site needs: 31 files, about
-  61 MiB in total. These are the files that the page loads, the licence texts
+  50 MiB in total. These are the files that the page loads, the licence texts
   and `demo.lock.json`. Most of that is the two disks of the Linux machine
-  (23 MiB), the Linux kernel (13 MiB) and one firmware file with debug
-  information (13 MiB).
+  (23 MiB), the Linux kernel (13 MiB) and the emulator (7 MiB).
 - If `site` already exists and `build-site.mjs` made it, the script replaces
   the whole directory. If `site` contains other files, the script stops and
   changes nothing.
@@ -232,9 +231,13 @@ The files:
   only Linux answers. Without this call, the firmware gets two different
   answers.
 - **The page loads the ELF file of version 1.0.0 only.** The emulator must
-  know the symbols of the running firmware to emulate Bluetooth. It finds the
-  right ELF file by a checksum that the firmware image contains. For this
-  reason the ELF file must not be changed or stripped. Version 2.0.0 starts
+  know the symbols of the running firmware to emulate Bluetooth.
+  `firmware/build.sh` removes the debug information from this file, because
+  the page downloads it. The symbols stay. The firmware image contains a
+  checksum of the ELF file before this change. The emulator sees that the
+  checksum is different. It then compares the application description (name,
+  version and more) in the file with the one in the image, and accepts the
+  file. Version 2.0.0 starts
   with its WiFi settings and never turns Bluetooth on, so the page does not
   need its ELF file. A firmware that uses Bluetooth after the update needs it.
 - **The update uses plain HTTP.** The server is on the same emulated network.

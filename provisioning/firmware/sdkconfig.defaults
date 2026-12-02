@@ -13,6 +13,10 @@ CONFIG_ESP_HTTPS_OTA_ALLOW_HTTP=y
 # they differ in the version string alone.
 CONFIG_APP_COMPILE_TIME_DATE=n
 
-# The page loads the ELF files whole, and a hosted copy publishes them: keep
-# the build machine's paths out of their debug information.
+# A hosted copy of the demo publishes the images: keep the build machine's
+# paths out of them.
 CONFIG_APP_REPRODUCIBLE_BUILD=y
+
+# The page downloads the images, and the chip writes the update to its flash:
+# smaller code is a shorter wait for both.
+CONFIG_COMPILER_OPTIMIZATION_SIZE=y

@@ -33,9 +33,12 @@ build 1.0.0
 idf.py -C "$HERE" -B "$BUILD" merge-bin -o flash-1.0.0.bin
 cp "$BUILD/flash-1.0.0.bin" "$OUT/flash-1.0.0.bin"
 # The emulator intercepts the BLE controller at the symbols of the image that
-# runs, which it finds by the ELF hash the image carries: this file, whole.
+# runs. The page downloads this file for them, so its debug information, most
+# of the file, is left out: the emulator knows the build's ELF by the
+# application description in it when the file's hash is no longer the build's.
 # 2.0.0 starts provisioned and never turns Bluetooth on, so its ELF is not kept.
-cp "$BUILD/prov_ota.elf" "$OUT/app-1.0.0.elf"
+TOOLPREFIX="$(sed -n 's/.*"monitor_toolprefix": *"\([^"]*\)".*/\1/p' "$BUILD/project_description.json")"
+"${TOOLPREFIX}strip" --strip-debug -o "$OUT/app-1.0.0.elf" "$BUILD/prov_ota.elf"
 
 cat > "$OUT/firmware.json" <<JSON
 {
