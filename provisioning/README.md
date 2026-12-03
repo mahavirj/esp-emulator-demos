@@ -74,14 +74,16 @@ You need:
 - An internet connection for steps 1, 2 and 4. Step 4 downloads two firmware
   components the first time.
 
-Run these commands in this directory:
+Run the first command in the top directory of the repository, and the others
+in this directory:
 
 ```sh
 npm ci                     # 1. Install unkernel, xterm and Playwright.
+cd provisioning
 node setup.mjs             # 2. Prepare the emulator and the Linux machine.
 . $IDF_PATH/export.sh      # 3. Make ESP-IDF available in this shell.
 firmware/build.sh          # 4. Build the firmware, version 1.0.0 and version 2.0.0.
-node serve.mjs             # 5. Start the page at http://127.0.0.1:8090/
+node serve.mjs             # 5. Start the page at http://127.0.0.1:8090/provisioning/
 ```
 
 What each step does:
@@ -104,20 +106,21 @@ What each step does:
 
 The page needs a function of the emulator named `wifi_set_host_link`. Release
 1.3.0 of the emulator does not have it. For this reason the repository
-contains a newer build of the emulator in `vendor/esp-emu/`. The file
-`vendor/esp-emu/README.md` says where this build comes from.
+contains a newer build of the emulator in `../common/vendor/esp-emu/`. All
+demos use it. The file `README.md` in that directory says where this build
+comes from.
 
 This copy is temporary. When a release of the emulator has the function:
 
-1. In `demo.lock.json`, replace the whole `emulator` entry. Remove `dir` and
-   `files`. Write the `url` of the release file `esp-emu-<version>-wasm.tar.gz`
-   and its `sha256`. Then `setup.mjs` downloads the release and takes the
-   files from the directory `esp-emu-<version>-wasm/www/pkg` in it.
-2. Delete `vendor/esp-emu/`.
+1. In `../common/emulator.lock.json`, remove `dir` and `files`. Write the
+   `url` of the release file `esp-emu-<version>-wasm.tar.gz` and its
+   `sha256`. Then `setup.mjs` downloads the release and takes the files from
+   the directory `esp-emu-<version>-wasm/www/pkg` in it.
+2. Delete `../common/vendor/esp-emu/`.
 
 To try another build of the emulator, put its `esp_emu.js`, `esp_emu_bg.wasm`
-and `LICENSE` into `vendor/esp-emu/`. Then write their SHA-256 checksums into
-the `emulator` entry of `demo.lock.json` (the command `sha256sum` prints
+and `LICENSE` into `../common/vendor/esp-emu/`. Then write their SHA-256
+checksums into `../common/emulator.lock.json` (the command `sha256sum` prints
 them).
 
 ## How to test it
@@ -129,34 +132,36 @@ First install the test browser once: `npx playwright install chromium`.
   - `--headed` shows the browser window.
   - `--log` prints everything that went between the two machines.
   - `--screenshot FILE` saves a picture of the page at the end.
-- `node --test ble-central.test.mjs guest-disk.test.mjs linux.test.mjs` runs
-  the small tests: the Bluetooth code, the disk in parts, and the answer to
-  the DHCP request of Linux. They do not need the emulator or Linux. They take
-  less than a second.
-- `npm test` runs both.
+- `node --test ../common/*.test.mjs` runs the small tests: the Bluetooth
+  code, the disk in parts, and the answer to the DHCP request of Linux. They
+  do not need the emulator or Linux. They take less than a second.
+- `npm test` in the top directory runs the tests of all demos.
 
 ## How to put it on a website
 
-The demo is a set of static files. It needs no program on the server and no
-special HTTP headers. All links in the page are relative, so the files work
-in any directory of a website.
+The demos are a set of static files. They need no program on the server and
+no special HTTP headers. All links in the pages are relative, so the files
+work in any directory of a website.
 
 ```sh
-node build-site.mjs site     # Copy the files of the demo into the directory "site".
+node ../build-site.mjs site  # Copy the files of all demos into the directory "site".
 node test.mjs --site site    # Run the test on that copy.
 ```
 
-Do steps 1 to 4 of the build first.
+Do steps 1 to 4 of the build first, and the build steps of the other demos.
+The site has the start page, a directory for each demo, and a directory
+`common/` with the files that the demos share.
 
-- `build-site.mjs` copies only the files that the site needs: 31 files, about
-  50 MiB in total. These are the files that the page loads, the licence texts
-  and `demo.lock.json`. Most of that is the two disks of the Linux machine
-  (23 MiB), the Linux kernel (13 MiB) and the emulator (7 MiB).
+- `build-site.mjs` copies only the files that the site needs: 53 files, about
+  80 MiB in total. These are the files that the pages load, the licence texts
+  and the lock files. The shared files are 22 MiB. Most of that is the Linux
+  kernel (13 MiB) and the emulator (7 MiB). This demo has 29 MiB. Most of
+  that is the two disks of the Linux machine (23 MiB).
 - If `site` already exists and `build-site.mjs` made it, the script replaces
   the whole directory. If `site` contains other files, the script stops and
   changes nothing.
-- `test.mjs --site` serves the copy from the path
-  `/esp-emulator-demos/provisioning/`, as GitHub Pages does.
+- `test.mjs --site` serves the copy from the path `/esp-emulator-demos/`, as
+  GitHub Pages does.
 
 The workflow `.github/workflows/pages.yml` in this repository does all of
 this and publishes the result with GitHub Pages.
@@ -164,9 +169,9 @@ this and publishes the result with GitHub Pages.
 **If you publish the site, you distribute the software in it.** The site
 contains the Linux kernel, BusyBox and BlueZ. Their licence is GPL-2.0. This
 licence says that you must also give their source code, or a written offer of
-it. The site includes a directory `licenses/` and the file `demo.lock.json`.
-They contain the licence texts and the exact list of what is on the disk of
-the Linux machine. Use them as a start. They are not a complete answer.
+it. The site includes a directory `common/licenses/` and the file
+`provisioning/demo.lock.json`. They contain the licence texts and the exact
+list of what is on the disk of the Linux machine. Use them as a start. They are not a complete answer.
 
 ## How it works
 
@@ -186,18 +191,31 @@ The files:
 | File | What it does |
 |---|---|
 | `index.html`, `main.js` | The page. It shows the two terminals, the five steps and the log. It makes the two connections. |
-| `emu-worker.js` | Runs the ESP32 in a Web Worker, so the page stays responsive. |
-| `ble-central.mjs` | The Bluetooth code. It does what a phone app does with a Bluetooth LE device: it finds the services of the device, reads and writes their values and receives notifications. Bluetooth calls this a GATT client. |
 | `linux.mjs` | Starts the Linux machine and the programs in it: `udhcpd` (gives IP addresses), `httpd` (serves the update) and BlueZ. |
-| `guest-disk.mjs` | The two disks of the Linux machine, each in three parts. Linux can start when only the first part of each disk is there. |
-| `frames.mjs` | Makes one line of text from a network frame, for the log. |
 | `setup.mjs` | Prepares the emulator and the disk of the Linux machine. |
 | `demo.lock.json` | Lists every downloaded file with its checksum. |
 | `firmware/` | The firmware. It is an ESP-IDF project. |
-| `vendor/esp-emu/` | The emulator build that the demo uses for now. |
-| `serve.mjs` | Lists the files of the site and serves them on your computer. |
-| `build-site.mjs` | Copies the same files into a directory for a website. |
-| `test.mjs`, `*.test.mjs` | The tests. |
+| `serve.mjs` | Lists the files of the demo and serves them on your computer. |
+| `test.mjs` | The test. |
+
+The demo shares these files in `../common/` with the other demos:
+
+| File | What it does |
+|---|---|
+| `emu-worker.js` | Runs a chip in a Web Worker, so the page stays responsive. |
+| `ble-central.mjs` | The Bluetooth code. It does what a phone app does with a Bluetooth LE device: it finds the services of the device, reads and writes their values and receives notifications. Bluetooth calls this a GATT client. |
+| `linux.mjs` | The first steps of the Linux machine: the kernel, the network card, `udhcpd` and BlueZ. |
+| `guest-disk.mjs` | The two disks of the Linux machine, each in three parts. Linux can start when only the first part of each disk is there. |
+| `frames.mjs` | Makes one line of text from a network frame, for the log. |
+| `page.mjs` | Parts of the page: the terminals, the connection to the worker of a chip, and the download of the disks. |
+| `setup.mjs` | The steps of `setup.mjs`: the downloads, their checks, and the disk in parts. |
+| `site.mjs` | Lists the shared files of the site and serves a site on your computer. |
+| `vendor/esp-emu/`, `emulator.lock.json` | The emulator build that the demos use for now, and its checksums. |
+| `browser-test.mjs` | What the `test.mjs` of each demo uses to open the page in a browser. |
+| `*.test.mjs` | The small tests. |
+
+`../build-site.mjs` copies the files of all demos into a directory for a
+website.
 
 ### Details for people who change the code
 
@@ -253,7 +271,7 @@ The files:
 - **The IP address takes about two seconds.** `udhcpd` first sends an ARP
   request to check that the address is free.
 - **Other chips.** `firmware/build.sh <chip>` builds for another chip, and
-  `--chip` of `serve.mjs`, `build-site.mjs` and `test.mjs` selects it. We did
+  `--chip` of `serve.mjs`, `../build-site.mjs` and `test.mjs` selects it. We did
   not test any other chip.
 - **Login data of the demo.** The user name is `wifiprov` and the password is
   `abcd1234`. The firmware has them in `firmware/main/sec2_cred.h` as an SRP6a
@@ -268,8 +286,8 @@ fixed version and a check:
 
 | What | Where the version is fixed | How it is checked |
 |---|---|---|
-| The emulator | `vendor/esp-emu/` for now; later a release named in `demo.lock.json` | SHA-256 checksums in `demo.lock.json`; `setup.mjs` checks them |
-| unkernel (with the Linux kernel), xterm, Playwright | `package.json` | Checksums in `package-lock.json`; `npm ci` checks them |
+| The emulator | `../common/vendor/esp-emu/` for now; later a release named in `../common/emulator.lock.json` | SHA-256 checksums in `../common/emulator.lock.json`; `setup.mjs` checks them |
+| unkernel (with the Linux kernel), xterm, Playwright | `../package.json` | Checksums in `../package-lock.json`; `npm ci` checks them |
 | The Alpine Linux image | The unkernel version | unkernel checks it; then the SHA-256 in `demo.lock.json` |
 | 39 Alpine packages | File names in `demo.lock.json` | SHA-256 in `demo.lock.json`; then `apk` checks the Alpine signatures |
 | `bleak` and `dbus-fast` (Python libraries from PyPI) | URLs in `demo.lock.json` | SHA-256 in `demo.lock.json` |
@@ -303,7 +321,7 @@ The software that the demo downloads has other licences:
 - `esp_prov` and `network_provisioning`: Apache-2.0.
 - The other Alpine packages have their own licences.
 
-The downloads go into `node_modules/`, `.cache/` and
+The downloads go into `../node_modules/`, `.cache/` and
 `firmware/managed_components/`. Git ignores these directories. Two tools also
 keep files in your home directory: unkernel keeps the Alpine image in
 `~/.cache/unkernel`, and Playwright keeps its browser in

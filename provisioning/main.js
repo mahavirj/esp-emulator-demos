@@ -6,12 +6,12 @@
 // frames to the other; Bluetooth is the emulator's BLE central behind the
 // controller of the guest's hci0.
 
-// Every URL is relative: the page works from whatever path a host gives it.
-import { checkSupport, ConsoleRouter, CowDisk, createKernel, GattError, readKwsparse, VirtualLeController } from './unkernel/web.mjs'
-import { EmulatorGattCentral } from './ble-central.mjs'
-import { describe } from './frames.mjs'
-import { DISK_PARTS, DISKS, diskPartFile, PartedBase } from './guest-disk.mjs'
-import { bootLinux, GATEWAY, PROMPT_OSC } from './linux.mjs'
+// Every URL is relative: the site works from whatever path a host gives it.
+import { checkSupport, createKernel, VirtualLeController } from '../common/unkernel/web.mjs'
+import { describe } from '../common/frames.mjs'
+import { GATEWAY, PROMPT_OSC } from '../common/linux.mjs'
+import { bytes, Chip, guestDisks, kernelLog, kernelModule, loginShell, pipeToTerminal, terminal } from '../common/page.mjs'
+import { bootLinux, DISK_PARTS } from './linux.mjs'
 
 const $ = (id) => document.getElementById(id)
 const MAX_LOG_ROWS = 400
@@ -32,22 +32,6 @@ const demo = (window.demo = {
   frames: { toLinux: 0, toChip: 0 }, ble: { toLinux: 0, toChip: 0 },
   boots: 0, version: null, service: null, chipIp: null, steps: {}, error: null,
 })
-
-function terminal(el) {
-  const term = new Terminal({
-    convertEol: true,
-    fontSize: 12,
-    fontFamily: 'ui-monospace, "SF Mono", Menlo, Consolas, monospace',
-    scrollback: 5000,
-    theme: { background: getComputedStyle(el).backgroundColor },
-  })
-  const fit = new FitAddon.FitAddon()
-  term.loadAddon(fit)
-  term.open(el)
-  // The terminals take the height the window and the log leave them.
-  new ResizeObserver(() => fit.fit()).observe(el)
-  return term
-}
 
 function setState(id, text, s = '') {
   $(id).textContent = text
@@ -136,10 +120,10 @@ for (const button of document.querySelectorAll('.filter button')) {
 
 // ---- the chip -------------------------------------------------------------
 
+// The terminals take the height the window and the log leave them.
 const chipTerm = terminal($('chip-term'))
 const linuxTerm = terminal($('linux-term'))
 
-const worker = new Worker(new URL('./emu-worker.js', import.meta.url), { type: 'module' })
 let linux = null
 let shell = null
 let partialLine = ''
@@ -150,27 +134,6 @@ let awaitingProvision = false
 /** Seconds until the page runs esp_prov itself; null when it is not counting. */
 let countdown = null
 let countdownTimer = null
-
-/** Whether the worker has the emulator loaded. */
-const workerReady = new Promise((ready) => {
-  worker.addEventListener('message', ({ data }) => data.type === 'ready' && ready(true))
-  // The worker's module, or the emulator's, did not load.
-  worker.onerror = (e) => {
-    fail('chip', `the worker failed: ${e.message ?? 'it did not load'}`)
-    ready(false)
-  }
-})
-
-const central = new EmulatorGattCentral({
-  GattError,
-  trace: logBle,
-  link: {
-    scan: (on) => worker.postMessage({ type: 'ble_scan', on }),
-    connect: (addr) => worker.postMessage({ type: 'ble_connect', addr }),
-    disconnect: (conn) => worker.postMessage({ type: 'ble_disconnect', conn }),
-    attSend: (conn, pdu) => worker.postMessage({ type: 'ble_att', conn, pdu }),
-  },
-})
 
 function showSteps() {
   // What comes next is what the page is waiting for.
@@ -300,9 +263,8 @@ function chipOutput(text) {
   lines.forEach(firmwareLine)
 }
 
-/** The chip starts from its reset vector: no link, no address, nothing advertised. */
+/** The chip starts from its reset vector: no address. */
 function chipRestarted() {
-  central.reset()
   demo.chipIp = null
   showChip()
 }
@@ -323,121 +285,71 @@ function chipLoaded() {
   $('restart').disabled = false
 }
 
-worker.onmessage = ({ data: msg }) => {
-  switch (msg.type) {
-    case 'uart':
-      chipOutput(msg.data)
-      break
-    case 'tx':
-      for (const buf of msg.frames) {
-        const frame = new Uint8Array(buf)
-        logFrame('toLinux', frame)
-        linux?.toLinux(frame)
-      }
-      break
-    case 'ble':
-      central.events(new Uint8Array(msg.events))
-      break
-    case 'loaded':
-      chipLoaded()
-      break
-    case 'restarted':
-      chipRestarted()
-      break
-    case 'fault':
-      fail('chip', msg.report)
-      break
-    case 'error':
-      fail('chip', msg.message)
-      break
-    case 'ble_refused':
-      if (msg.call === 'ble_connect') central.connectRefused(msg.message)
-      demo.warnings.push(msg.message)
-      console.warn(msg.message)
-      break
-  }
-}
-chipTerm.onData((data) => worker.postMessage({ type: 'uart_input', data }))
+const chip = new Chip({
+  trace: logBle,
+  uart: chipOutput,
+  frame(frame) {
+    logFrame('toLinux', frame)
+    linux?.toLinux(frame)
+  },
+  loaded: chipLoaded,
+  restarted: chipRestarted,
+  failed: (message) => fail('chip', message),
+  warning: (message) => demo.warnings.push(message),
+})
+// The emulator loads while the chip's files and Linux are on their way.
+chip.start()
+chipTerm.onData((data) => chip.input(data))
 
 // ---- Linux ----------------------------------------------------------------
 
-async function pipeToTerminal(stream, daemon = false, prefix = '') {
-  const text = new TextDecoder()
-  for await (const bytes of stream) {
-    const s = text.decode(bytes, { stream: true })
-    demo.linux += s
-    // A daemon's lines take the line the shell's prompt is on; Enter brings it back.
-    linuxTerm.write(daemon ? `\r\x1b[2K${s.replace(/^(?=.)/gm, prefix)}` : s)
-  }
-}
+/** What Linux prints, in its terminal and on record. */
+const showLinux = (stream, options) => pipeToTerminal(stream, linuxTerm, { ...options, each: (s) => (demo.linux += s) })
 
-/** The guest's console carries the kernel's log and a shell nobody uses: the terminal shows the log. */
-const kernelLog = new ConsoleRouter({
-  onKernelLine(line) {
-    demo.kernel.push(line)
-    // Dimmed, and as a daemon's lines: on the line the shell's prompt is on.
-    linuxTerm.write(`\r\x1b[2K\x1b[2m${line}\x1b[0m\r\n`)
-  },
-})
+const consoleLog = kernelLog(linuxTerm, demo.kernel)
 
 async function main() {
   const support = await checkSupport()
   if (!support.ok) throw new Error(support.problems.join('; '))
 
-  const bytes = async (url) => {
-    const res = await fetch(url)
-    if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`)
-    return res.arrayBuffer()
-  }
-  // Fetched with the rest: createKernel would fetch it only when called.
-  const kernel = bytes('unkernel/unkernel.wasm').then((wasm) => WebAssembly.compile(wasm))
-  // A failure is reported where the kernel is awaited.
-  kernel.catch(() => {})
+  const kernel = kernelModule()
   const info = JSON.parse(new TextDecoder().decode(await bytes('firmware/firmware.json')))
   $('chip-name').textContent = info.chip.toUpperCase().replace('ESP32', 'ESP32-').replace(/-$/, '')
   // The chip starts as soon as its files are here, while Linux is still on its
   // way. Nothing it does before it is provisioned needs Linux, and
   // provisioning itself comes from Linux.
   startChip(info.chip, Promise.all([info.flash, ...(info.elfs ?? [])].map((file) => bytes(`firmware/${file}`))))
-  // Linux boots on the first part of each disk. The parts after it are
-  // fetched from then on, one stage at a time in the order the guest reads
-  // them, so that none slows down what is needed sooner.
-  const stage = (part) => Promise.all(DISKS.map(async (disk) => readKwsparse(await bytes(`cache/${diskPartFile(disk, part)}`))))
-  const stages = [stage(DISK_PARTS[0])]
-  const [update, first] = await Promise.all([info.update && bytes(`firmware/${info.update}`), stages[0], kernel])
-  for (const part of DISK_PARTS.slice(1)) stages.push(stages.at(-1).then(() => stage(part)))
+  // Linux boots on the first part of each disk; the parts after it wait for the update and the kernel.
+  const update = info.update && bytes(`firmware/${info.update}`)
+  const [{ disks, rest }] = await Promise.all([guestDisks(DISK_PARTS, Promise.all([update, kernel])), update, kernel])
   // A part that fails after the boot leaves Linux running on a disk it cannot read: that stays on show.
   let partFailed = false
-  Promise.all(stages).catch((e) => {
+  rest.catch((e) => {
     partFailed = true
     fail('linux', e)
   })
-  // The guest's writes stay in memory, so each load starts from the disks as setup.mjs left them.
-  const disks = Object.fromEntries(DISKS.map((disk, i) => [disk, new CowDisk(new PartedBase(first[i].size, stages.map(async (images) => (await images)[i].map())))]))
 
   linux = await bootLinux({
     createKernel,
     kernel,
     distro: disks.alpine,
     disk: disks.guest,
-    bluetooth: new VirtualLeController({ central, label: 'ESP-EMU' }),
-    update: update && new Uint8Array(update),
+    bluetooth: new VirtualLeController({ central: chip.central, label: 'ESP-EMU' }),
+    update: info.update && new Uint8Array(await update),
     onStep: (what) => partFailed || setState('linux-state', what),
-    onConsole: (bytes) => kernelLog.write(bytes),
+    onConsole: (chunk) => consoleLog.write(chunk),
     toChip(frame) {
       logFrame('toChip', frame)
-      worker.postMessage({ type: 'rx', frames: [frame.buffer] }, [frame.buffer])
+      chip.receive(frame)
     },
   })
   demo.vm = linux.vm
   demo.leased = linux.leased
-  pipeToTerminal(linux.daemons.udhcpd.output, true)
-  pipeToTerminal(linux.daemons.httpd.output, true, 'httpd: ')
+  showLinux(linux.daemons.udhcpd.output, { daemon: true })
+  showLinux(linux.daemons.httpd.output, { daemon: true, prefix: 'httpd: ' })
 
-  shell = await linux.vm.spawn('sh', ['-l'], { user: 'root', cols: linuxTerm.cols, rows: linuxTerm.rows })
-  pipeToTerminal(shell.output)
-  linuxTerm.onData((data) => shell.write(data))
-  linuxTerm.onResize(({ cols, rows }) => shell.resize(cols, rows))
+  shell = await loginShell(linux.vm, linuxTerm)
+  showLinux(shell.output)
   linuxTerm.parser.registerOscHandler(PROMPT_OSC, () => {
     provisioning = false
     showSteps()
@@ -452,15 +364,12 @@ async function main() {
   countDownWhenReady()
 }
 
-/** Load the flash image into the chip once the worker and the files are ready. */
-async function startChip(chip, files) {
-  if (!await workerReady) return
-  const [firmware, ...elfs] = await files.catch((e) => (fail('chip', e), []))
-  if (!firmware) return
-  worker.postMessage({ type: 'load', chip, firmware, elfs, ...WIFI }, [firmware, ...elfs])
+/** Load the flash image into the chip once the emulator and the files are ready. */
+async function startChip(name, files) {
+  if (!await chip.load({ chip: name, files, ...WIFI })) return
   $('restart').onclick = () => {
     $('restart').disabled = true
-    worker.postMessage({ type: 'reload' })
+    chip.reload()
   }
 }
 

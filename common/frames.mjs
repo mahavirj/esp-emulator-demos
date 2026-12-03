@@ -34,10 +34,12 @@ function tcpFlags(bits) {
 
 /**
  * @param {Uint8Array} f  an Ethernet frame
- * @returns {{ text: string, flow?: string, bytes?: number }}  `flow` is equal
- *          for frames a log can count instead of listing: the data and
- *          acknowledgement segments of one TCP connection, in both directions.
- *          `bytes` is what such a segment carries.
+ * @returns {{ text: string, flow?: string, bytes?: number, udp?: { sport: number, dport: number, payload: Uint8Array } }}
+ *          `flow` is equal for frames a log can count instead of listing: the
+ *          data and acknowledgement segments of one TCP connection, in both
+ *          directions. `bytes` is what such a segment carries. `udp` is a UDP
+ *          datagram's ports and what it carries, for a caller that knows the
+ *          protocol on them.
  */
 export function describe(f) {
   if (f.length < 14) return { text: `runt (${f.length} bytes)` }
@@ -64,7 +66,7 @@ export function describe(f) {
       const sport = u16(f, l4)
       const dport = u16(f, l4 + 2)
       if ((sport === 67 || sport === 68) && (dport === 67 || dport === 68)) return { text: dhcp(f, l4 + 8) }
-      return { text: `UDP ${src}:${sport} → ${dst}:${dport}` }
+      return { text: `UDP ${src}:${sport} → ${dst}:${dport}`, udp: { sport, dport, payload: f.subarray(l4 + 8) } }
     }
     case 6: {
       const sport = u16(f, l4)

@@ -19,6 +19,7 @@
   p { margin: 0 0 20px; color: var(--muted); }
   a { color: var(--link); }
   .demo { display: block; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; text-decoration: none; }
+  .demo + .demo { margin-top: 12px; }
   .demo b { display: block; color: var(--link); margin-bottom: 2px; }
   .demo span { color: var(--ink); }
   footer { margin-top: 24px; font-size: 13px; color: var(--muted); }
@@ -33,6 +34,11 @@
     <b>Provisioning and update</b>
     <span>An emulated ESP32-C3 beside a Linux machine in the same tab: Linux provisions it over Bluetooth LE,
       gives it its WiFi address and serves it a firmware update.</span>
+  </a>
+  <a class="demo" href="matter-chip-playground/">
+    <b>Two Matter lights and chip-tool</b>
+    <span>An emulated ESP32-C3 and an emulated ESP32-C6, each a Matter light, beside a Linux machine in the same tab:
+      Linux commissions each light with chip-tool over Bluetooth LE and WiFi, then switches, colours and dims it.</span>
   </a>
   <footer>Needs a current Chrome, Edge, Firefox or Safari.
     Sources: <a href="https://github.com/mahavirj/esp-emulator-demos">esp-emulator-demos</a>.</footer>

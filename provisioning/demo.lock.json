@@ -1,12 +1,4 @@
 {
-  "emulator": {
-    "dir": "vendor/esp-emu",
-    "files": {
-      "esp_emu.js": "96f0aae0683aa50b3a6e86cdc3771a3731110219a86c7a07bf84b3842d882268",
-      "esp_emu_bg.wasm": "40f779e45aa2ba94ceaf15a6e80e71fd1eedaca6f7c076741b328063966a7ec8",
-      "LICENSE": "2479c504896f5ab5ec061a0faf44ddb18411694ec69bb6294c01cc0d619db3ed"
-    }
-  },
   "alpine": {
     "mirror": "https://dl-cdn.alpinelinux.org/alpine",
     "repos": [

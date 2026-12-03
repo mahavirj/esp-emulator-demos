@@ -8,54 +8,22 @@
 //
 //   node test.mjs [--headed] [--log] [--screenshot FILE] [--chip esp32c3] [--site DIR]
 //
-// With --site it tests a directory build-site.mjs made, served from the path
-// GitHub Pages gives it.
+// With --site it tests a directory ../build-site.mjs made, served from the
+// path GitHub Pages gives it.
 
 import { parseArgs } from 'node:util'
+import { openDemo } from '../common/browser-test.mjs'
 import { serve } from './serve.mjs'
 
-const PORT = 8091
 const { values: args } = parseArgs({ options: { headed: { type: 'boolean' }, log: { type: 'boolean' }, screenshot: { type: 'string' }, chip: { type: 'string' }, site: { type: 'string' } } })
-const BASE = args.site ? '/esp-emulator-demos/provisioning/' : '/'
-const URL_ROOT = `http://127.0.0.1:${PORT}${BASE}`
+const { page, url, errors, check, until, ping, run } = await openDemo(serve, { port: 8091, headed: args.headed, site: args.site, options: { chip: args.chip } })
 
-let chromium
-try {
-  ({ chromium } = await import('playwright'))
-} catch {
-  console.error('playwright is not installed: npm ci && npx playwright install chromium')
-  process.exit(2)
-}
-
-let server
-try {
-  server = await serve({ port: PORT, chip: args.chip, site: args.site, base: BASE })
-} catch (e) {
-  console.error(e.message)
-  process.exit(2)
-}
-
-const browser = await chromium.launch({ headless: !args.headed })
-const page = await browser.newPage({ viewport: { width: 1500, height: 1000 } })
-const errors = []
-page.on('pageerror', (e) => errors.push(String(e)))
-page.on('console', (m) => m.type() === 'error' && errors.push(m.text()))
-
-let failed = null
-const check = (ok, what) => {
-  console.log(`  ${ok ? 'ok  ' : 'FAIL'}  ${what}`)
-  if (!ok) failed ??= what
-}
-/** Wait for `fn(demo)` in the page; false on a timeout or a page-side error. */
-const until = (fn, timeout) =>
-  page.waitForFunction(`(() => { const d = window.demo; if (d.error) throw new Error(d.error); return (${fn})(d) })()`, null, { timeout })
-    .then(() => true, (e) => (console.error(`      ${String(e.message).split('\n')[0]}`), false))
 const logged = (line) => page.evaluate((line) => window.demo.log.some((l) => l.startsWith(line)), line)
 const arrow = (line) => line.replace('toLinux', 'chip → linux:').replace('toChip', 'linux → chip:')
 
-try {
-  const info = await (await fetch(`${URL_ROOT}firmware/firmware.json`)).json()
-  await page.goto(URL_ROOT)
+await run(async () => {
+  const info = await (await fetch(`${url}firmware/firmware.json`)).json()
+  await page.goto(url)
   check(await until((d) => d.linuxReady, 120_000), 'Linux boots from the prepared disk and starts udhcpd, httpd and BlueZ')
   check(await page.evaluate(() => window.demo.kernel.some((l) => /Run \/init as init process/.test(l))), 'the Linux terminal shows the kernel\'s boot log')
   // Unanswered, that request holds every command in the guest back for three seconds.
@@ -86,11 +54,8 @@ try {
   check(await page.evaluate(() => window.demo.version) === info.update_version, `it now runs version ${info.update_version}`)
 
   await until((d) => d.chipIp !== null, 60_000)
-  const ping = await page.evaluate(async () => {
-    const r = await window.demo.vm.exec('ping', ['-c', '2', '-W', '5', window.demo.chipIp], { user: 'root' })
-    return { code: r.exitCode, out: r.stdout }
-  })
-  check(ping.code === 0, `Linux pings the updated chip: ${ping.out.trim().split('\n').pop()}`)
+  const pinged = await ping(await page.evaluate(() => window.demo.chipIp))
+  check(pinged.ok, `Linux pings the updated chip: ${pinged.summary}`)
 
   await page.click('#restart')
   check(await until((d) => d.boots === 2 && d.steps.advertising && d.version !== null, 120_000), 'started over, the chip is unprovisioned again')
@@ -113,16 +78,7 @@ try {
     console.log(d.log.map((l, i) => `${d.times[i].padStart(7)}  ${l}`).join('\n'))
   }
   if (args.screenshot) await page.screenshot({ path: args.screenshot })
-} catch (e) {
-  failed ??= String(e.message ?? e)
-  console.error(`  FAIL  ${failed}`)
-}
-
-if (failed) {
-  const d = await page.evaluate(() => ({ uart: window.demo.uart.slice(-1500), linux: window.demo.linux.slice(-1200), log: window.demo.log.slice(-25), steps: window.demo.steps })).catch(() => null)
-  if (d) console.error(`\n--- steps ---\n${JSON.stringify(d.steps)}\n--- UART ---\n${d.uart}\n--- Linux ---\n${d.linux}\n--- between the two ---\n${d.log.join('\n')}`)
-}
-await browser.close()
-server.close()
-console.log(failed ? '\nFAILED' : '\nProvisioned over Bluetooth LE and updated over WiFi, by a Linux machine in the same tab.')
-process.exit(failed ? 1 : 0)
+}, async () => {
+  const d = await page.evaluate(() => ({ uart: window.demo.uart.slice(-1500), linux: window.demo.linux.slice(-1200), log: window.demo.log.slice(-25), steps: window.demo.steps }))
+  return `--- steps ---\n${JSON.stringify(d.steps)}\n--- UART ---\n${d.uart}\n--- Linux ---\n${d.linux}\n--- between the two ---\n${d.log.join('\n')}`
+}, 'Provisioned over Bluetooth LE and updated over WiFi, by a Linux machine in the same tab.')

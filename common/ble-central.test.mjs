@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // The GATT client of ble-central.mjs against a small ATT server, with no
-// emulator and no guest: node --test ble-central.test.mjs
+// emulator and no guest: node --test common/ble-central.test.mjs
 
 import assert from 'node:assert/strict'
 import { test } from 'node:test'

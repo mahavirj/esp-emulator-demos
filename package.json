@@ -1,0 +1,21 @@
+{
+  "name": "esp-emulator-demos",
+  "private": true,
+  "type": "module",
+  "description": "Demos of ESP-EMU, the emulator of ESP32-series chips, each in one browser tab",
+  "scripts": {
+    "site": "node build-site.mjs",
+    "test": "node --test common/*.test.mjs matter-chip-playground/*.test.mjs && node provisioning/test.mjs && node matter-chip-playground/test.mjs"
+  },
+  "dependencies": {
+    "unkernel": "0.3.0-261129-61519ce",
+    "xterm": "5.3.0",
+    "xterm-addon-fit": "0.8.0"
+  },
+  "devDependencies": {
+    "playwright": "1.63.0"
+  },
+  "engines": {
+    "node": ">=24"
+  }
+}

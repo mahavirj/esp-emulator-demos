@@ -1,0 +1,168 @@
+<!doctype html>
+<!--
+  SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+  SPDX-License-Identifier: Apache-2.0
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ESP-EMU + Linux: two Matter lights</title>
+<link rel="stylesheet" href="../common/xterm/css/xterm.css">
+<!-- Asked for with the page, not when the scripts before them have loaded: the
+     scripts main.js imports, and what Linux and the first light need to start. -->
+<link rel="modulepreload" href="../common/unkernel/web.mjs">
+<link rel="modulepreload" href="../common/unkernel/_chunks/core.mjs">
+<link rel="modulepreload" href="lights.mjs">
+<link rel="modulepreload" href="linux.mjs">
+<link rel="modulepreload" href="air.mjs">
+<link rel="modulepreload" href="matter.mjs">
+<link rel="modulepreload" href="../common/page.mjs">
+<link rel="modulepreload" href="../common/guest-disk.mjs">
+<link rel="modulepreload" href="../common/linux.mjs">
+<link rel="modulepreload" href="../common/ble-central.mjs">
+<link rel="modulepreload" href="../common/frames.mjs">
+<link rel="preload" as="fetch" crossorigin href="../common/unkernel/unkernel.wasm">
+<link rel="preload" as="fetch" crossorigin href="cache/alpine.boot.kwsparse.gz">
+<link rel="preload" as="fetch" crossorigin href="cache/guest.boot.kwsparse.gz">
+<link rel="preload" as="fetch" crossorigin href="firmware/light-esp32c3.bin">
+<link rel="preload" as="fetch" crossorigin href="firmware/light-esp32c3.elf">
+<style>
+  :root {
+    --bg: #f4f2ee; --panel: #ffffff; --ink: #1d1c1a; --muted: #6b6860; --line: #dedbd3;
+    --term: #16171a; --chip: #b3401f; --linux: #1f6f8b; --ok: #2f7d4f; --wait: #a06a00; --bad: #b3261e; --ble: #5b4bb5; --wifi: #1f6f8b;
+    --glass: #e9e6df;
+    --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #131416; --panel: #1b1d20; --ink: #e9e7e2; --muted: #9a978f; --line: #2c2f33;
+            --term: #0d0e10; --chip: #f08a63; --linux: #6cc3df; --ok: #6fcf97; --wait: #e2b04a; --bad: #f2867f; --ble: #a99cf0; --wifi: #6cc3df;
+            --glass: #2a2c30; }
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.45 system-ui, sans-serif; }
+
+  /* One screen: Linux on the left, a light in each row on the right, the air between. */
+  main { height: 100vh; min-height: 600px; display: flex; flex-direction: column; gap: 10px; padding: 12px 16px; }
+  .top { display: flex; align-items: baseline; gap: 6px 14px; flex-wrap: wrap; }
+  h1 { font-size: 17px; margin: 0; font-weight: 650; }
+  .lede { margin: 0; color: var(--muted); font-size: 13px; }
+  .links { margin-left: auto; display: flex; gap: 14px; font-size: 13px; white-space: nowrap; }
+  .links a { color: var(--linux); }
+
+  .stage { flex: 1 1 0; min-height: 0; display: grid; grid-template-columns: minmax(0, 11fr) minmax(150px, 3fr) minmax(0, 8fr);
+           grid-template-rows: 1fr 1fr; gap: 10px 0; }
+  section { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; min-width: 0; min-height: 0;
+            display: flex; flex-direction: column; }
+  section > header { flex: none; display: flex; align-items: center; gap: 10px; padding: 6px 12px; border-bottom: 1px solid var(--line); min-height: 38px; }
+  section h2 { font-size: 14px; margin: 0; font-weight: 650; white-space: nowrap; }
+  .linux { grid-row: 1 / span 2; } .linux h2 { color: var(--linux); } .light h2 { color: var(--chip); }
+  .addr { font: 12px var(--mono); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  .state { margin-left: auto; flex: none; max-width: 60%; font-size: 12px; color: var(--wait); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .state[data-s="ok"] { color: var(--ok); } .state[data-s="bad"] { color: var(--bad); } .state[data-s="off"] { color: var(--muted); }
+  .term { flex: 1 1 0; min-height: 0; background: var(--term); padding: 6px 4px 6px 8px; }
+
+  button { font: inherit; font-size: 12px; padding: 3px 10px; border: 1px solid var(--line); border-radius: 6px;
+           background: transparent; color: var(--ink); cursor: pointer; white-space: nowrap; }
+  button.primary { border-color: var(--linux); background: var(--linux); color: var(--panel); font-weight: 600; }
+  button:hover:not(:disabled) { border-color: var(--muted); } button:disabled { opacity: .45; cursor: default; }
+
+  /* A light: the lamp and what has happened to it, over its console. */
+  .light .body { flex: none; display: grid; grid-template-columns: auto 1fr; gap: 4px 14px; align-items: center; padding: 8px 12px; border-bottom: 1px solid var(--line); }
+  .lamp { grid-row: span 2; width: 74px; height: 86px; }
+  .lamp .glass { fill: var(--glass); stroke: var(--line); stroke-width: 1.5; transition: fill .25s; }
+  .lamp .glow { opacity: 0; transition: opacity .25s, fill .25s; }
+  .lamp .base { fill: var(--muted); }
+  .light[data-lit="1"] .lamp .glow { opacity: .55; }
+  .steps { display: flex; flex-wrap: wrap; gap: 4px 6px; list-style: none; margin: 0; padding: 0; }
+  .steps li { font-size: 12px; padding: 1px 8px; border: 1px solid var(--line); border-radius: 999px; color: var(--muted); white-space: nowrap; }
+  .steps li[data-s="next"] { color: var(--wait); border-color: var(--wait); }
+  .steps li[data-s="done"] { color: var(--ok); border-color: var(--ok); }
+  .steps li[data-s="done"]::before { content: "✓ "; }
+  .controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .lit { font: 12px var(--mono); color: var(--muted); }
+  .colours { display: flex; gap: 4px; }
+  .colour { width: 20px; height: 20px; padding: 0; border-radius: 50%; background: var(--swatch); }
+  .level { width: 90px; accent-color: var(--linux); }
+  .controls [hidden] { display: none; }
+
+  /* The air between Linux and a light: a lane for each radio. */
+  .air { display: flex; flex-direction: column; justify-content: center; gap: 26px; min-width: 0; padding: 0 2px; }
+  .lane { position: relative; color: var(--muted); opacity: .45; transition: opacity .4s; }
+  .lane[data-on="1"] { opacity: 1; }
+  .lane.ble { --c: var(--ble); } .lane.wifi { --c: var(--wifi); }
+  .lane .name { display: block; text-align: center; font-size: 11px; font-weight: 600; letter-spacing: .02em; color: var(--c); }
+  .lane .what { display: block; text-align: center; font: 11px var(--mono); min-height: 1.5em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 0 6px; }
+  .wire { position: relative; height: 12px; margin: 3px 0; }
+  .wire::before { content: ""; position: absolute; left: 0; right: 0; top: 5px; border-top: 2px solid var(--c); }
+  .lane.ble .wire::before { border-top-style: dashed; }
+  .pkt { position: absolute; top: 1px; width: 10px; height: 10px; margin-left: -5px; border-radius: 50%; background: var(--c);
+         box-shadow: 0 0 6px var(--c); pointer-events: none; }
+  .lane .n { position: absolute; right: 6px; top: 0; font: 10px var(--mono); }
+
+  @media (max-width: 900px) {
+    main { height: auto; }
+    .stage { display: flex; flex-direction: column; gap: 10px; flex: none; }
+    .term { flex: none; height: 280px; }
+    .air { flex-direction: row; gap: 10px; } .lane { flex: 1; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <div class="top">
+    <h1>Two emulated Matter lights, commissioned and controlled by a Linux machine</h1>
+    <p class="lede">All three run in this tab. Linux reaches each light over Bluetooth LE first, then over WiFi.</p>
+    <nav class="links"><a href="../">All demos</a>
+      <a href="https://github.com/mahavirj/esp-emulator-demos/tree/main/matter-chip-playground">Source</a></nav>
+  </div>
+
+  <div class="stage">
+    <section class="linux">
+      <header><h2>Linux</h2><span class="addr" id="linux-addr">Alpine on unkernel</span>
+        <span class="state" id="linux-state">loading</span></header>
+      <div class="term" id="linux-term"></div>
+    </section>
+
+    <template id="light-template">
+      <div class="air">
+        <div class="lane ble"><span class="name">Bluetooth LE</span><div class="wire"></div><span class="what"></span><span class="n"></span></div>
+        <div class="lane wifi"><span class="name">WiFi</span><div class="wire"></div><span class="what"></span><span class="n"></span></div>
+      </div>
+      <section class="light">
+        <header><h2></h2><span class="addr"></span><span class="state" data-s="off">off</span></header>
+        <div class="body">
+          <svg class="lamp" viewBox="0 0 74 86" aria-hidden="true">
+            <circle class="glow" cx="37" cy="34" r="34"/>
+            <path class="glass" d="M37 6c-15 0-26 11-26 25 0 9 5 16 10 21 3 3 4 6 4 10h24c0-4 1-7 4-10 5-5 10-12 10-21C63 17 52 6 37 6z"/>
+            <rect class="base" x="26" y="64" width="22" height="5" rx="2"/><rect class="base" x="28" y="71" width="18" height="5" rx="2"/>
+            <rect class="base" x="32" y="78" width="10" height="4" rx="2"/>
+          </svg>
+          <ol class="steps">
+            <li data-step="advertising">Advertising</li><li data-step="session">Secure session</li><li data-step="fabric">Credentials</li>
+            <li data-step="network">On WiFi</li><li data-step="commissioned">Commissioned</li>
+          </ol>
+          <div class="controls">
+            <button class="primary commission" disabled>Commission</button>
+            <button class="toggle" disabled>Toggle</button><button class="on" disabled>On</button><button class="off" disabled>Off</button>
+            <span class="colours" role="group" aria-label="Colour">
+              <button class="colour" data-command="colorcontrol move-to-color-temperature 250" title="White" style="--swatch: #f3efe6" disabled></button>
+              <button class="colour" data-command="colorcontrol move-to-color 45000 20000" title="Red" style="--swatch: #e5484d" disabled></button>
+              <button class="colour" data-command="colorcontrol move-to-color 19660 39321" title="Green" style="--swatch: #46a758" disabled></button>
+              <button class="colour" data-command="colorcontrol move-to-color 9830 3932" title="Blue" style="--swatch: #3e63dd" disabled></button>
+            </span>
+            <input class="level" type="range" min="1" max="254" value="64" title="Brightness" aria-label="Brightness" disabled>
+            <span class="lit"></span>
+          </div>
+        </div>
+        <div class="term"></div>
+      </section>
+    </template>
+  </div>
+</main>
+<script src="../common/xterm/lib/xterm.js"></script>
+<script src="../common/xterm-fit/lib/xterm-addon-fit.js"></script>
+<script type="module" src="main.js"></script>
+</body>
+</html>

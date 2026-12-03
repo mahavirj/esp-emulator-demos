@@ -8,16 +8,18 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>ESP-EMU + Linux: provisioning and update</title>
-<link rel="stylesheet" href="xterm/css/xterm.css">
+<link rel="stylesheet" href="../common/xterm/css/xterm.css">
 <!-- Asked for with the page, not when the scripts before them have loaded: the
      scripts main.js imports, and what Linux needs before it can boot. -->
-<link rel="modulepreload" href="unkernel/web.mjs">
-<link rel="modulepreload" href="unkernel/_chunks/core.mjs">
-<link rel="modulepreload" href="guest-disk.mjs">
+<link rel="modulepreload" href="../common/unkernel/web.mjs">
+<link rel="modulepreload" href="../common/unkernel/_chunks/core.mjs">
 <link rel="modulepreload" href="linux.mjs">
-<link rel="modulepreload" href="ble-central.mjs">
-<link rel="modulepreload" href="frames.mjs">
-<link rel="preload" as="fetch" crossorigin href="unkernel/unkernel.wasm">
+<link rel="modulepreload" href="../common/page.mjs">
+<link rel="modulepreload" href="../common/guest-disk.mjs">
+<link rel="modulepreload" href="../common/linux.mjs">
+<link rel="modulepreload" href="../common/ble-central.mjs">
+<link rel="modulepreload" href="../common/frames.mjs">
+<link rel="preload" as="fetch" crossorigin href="../common/unkernel/unkernel.wasm">
 <link rel="preload" as="fetch" crossorigin href="cache/alpine.boot.kwsparse.gz">
 <link rel="preload" as="fetch" crossorigin href="cache/guest.boot.kwsparse.gz">
 <link rel="preload" as="fetch" crossorigin href="firmware/firmware.json">
@@ -79,7 +81,7 @@
   button:hover:not(:disabled) { border-color: var(--muted); } button:disabled { opacity: .45; cursor: default; }
 
   .link { flex: none; }
-  .filter { margin-left: auto; display: flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+  .filter { margin-left: auto; flex: none; display: flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
   .filter button { border: 0; border-radius: 0; color: var(--muted); }
   .filter button[aria-pressed="true"] { background: var(--line); color: var(--ink); }
   #log { height: 128px; min-height: 44px; max-height: 60vh; resize: vertical; overflow-y: auto; font: 12px/1.6 var(--mono); padding: 4px 12px; }
@@ -95,6 +97,8 @@
   @media (max-width: 900px) {
     main { height: auto; }
     .steps, .machines { grid-template-columns: 1fr; }
+    /* The page scrolls here: the terminals keep their own height and are not what is left over. */
+    .machines { flex: none; }
     .steps li { border-left: 0; border-top: 1px solid var(--line); }
     .term { flex: none; height: 320px; }
   }
@@ -141,8 +145,8 @@
     <div id="log" data-show="all"><div class="empty">Bluetooth messages and WiFi frames between the two appear here.</div></div>
   </section>
 </main>
-<script src="xterm/lib/xterm.js"></script>
-<script src="xterm-fit/lib/xterm-addon-fit.js"></script>
+<script src="../common/xterm/lib/xterm.js"></script>
+<script src="../common/xterm-fit/lib/xterm-addon-fit.js"></script>
 <script type="module" src="main.js"></script>
 </body>
 </html>

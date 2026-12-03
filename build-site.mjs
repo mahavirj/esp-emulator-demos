@@ -1,26 +1,28 @@
 // SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
 // SPDX-License-Identifier: Apache-2.0
 
-// Copy the demo into a directory any static host can serve from any path,
+// Copy the demos into a directory any static host can serve from any path,
 // GitHub Pages among them: nothing in it runs on a server.
 //
 //   node build-site.mjs OUT [--chip esp32c3]
 //
 // OUT is replaced whole when it is a site this script made before, and
-// refused when it holds anything else.
+// refused when it holds anything else. --chip is the provisioning demo's.
 //
-// Everything OUT holds has to be there first: the WASM package, npm ci,
-// setup.mjs and firmware/build.sh. See README.md, "Hosting it".
+// Everything OUT holds has to be there first: npm ci, and each demo's
+// setup.mjs and firmware. See the demos' READMEs.
 
 import { copyFileSync, existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { parseArgs } from 'node:util'
-import { requireFiles, SITE_MARK, siteFiles } from './serve.mjs'
+import { requireFiles, SITE_MARK, siteOf } from './common/site.mjs'
+import { siteFiles as matterChipPlayground } from './matter-chip-playground/serve.mjs'
+import { siteFiles as provisioning } from './provisioning/serve.mjs'
 
 try {
   const { values, positionals: [out] } = parseArgs({ allowPositionals: true, options: { chip: { type: 'string' } } })
   if (!out) throw new Error('usage: node build-site.mjs OUT [--chip esp32c3]')
-  const files = siteFiles(values)
+  const files = siteOf(provisioning(values), matterChipPlayground())
   requireFiles(files)
   // Anything else that is there is not this script's to delete.
   if (existsSync(out) && readdirSync(out).length && !existsSync(join(out, SITE_MARK))) throw new Error(`${out} is not empty and not a site this script made`)

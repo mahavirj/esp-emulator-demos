@@ -1,11 +1,12 @@
 // SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
 // SPDX-License-Identifier: Apache-2.0
 
-// The emulated chip, in a Web Worker. The page is the network behind its WiFi
-// AP: the firmware's Ethernet frames go out as 'tx' messages and the page's come
-// in as 'rx', so DHCP and ARP are answered by whatever the page puts there.
-// The page also drives the emulator's Bluetooth LE central: its calls come in
-// as 'ble_*' messages and the central's events go out as 'ble'.
+// An emulated chip, in a Web Worker: a page starts one for each chip. The page
+// is the network behind the chip's WiFi AP: the firmware's Ethernet frames go
+// out as 'tx' messages and the page's come in as 'rx', so DHCP and ARP are
+// answered by whatever the page puts there. The page also drives the
+// emulator's Bluetooth LE central: its calls come in as 'ble_*' messages and
+// the central's events go out as 'ble'. Chip of page.mjs is the page's end.
 
 import init, { WasmEmulator } from './pkg/esp_emu.js'
 
@@ -37,10 +38,12 @@ function splitFrames(packed) {
 }
 
 function load(msg) {
-  const { chip, firmware, elfs = [], ssid, password } = msg
+  const { chip, firmware, elfs = [], ssid, password, mac } = msg
   image = msg
   emulator?.free()
   emulator = new WasmEmulator(chip)
+  // Two chips with the emulator's default base MAC would have the same addresses.
+  if (mac) emulator.set_base_mac(new Uint8Array(mac))
   emulator.set_wifi_config(ssid, password)
   emulator.wifi_set_host_link(true)
   if (!emulator.has_default_rom()) throw new Error(`no embedded ROM for ${chip}`)

@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
 // SPDX-License-Identifier: Apache-2.0
 
-// node --test linux.test.mjs
+// node --test common/linux.test.mjs
 
 import assert from 'node:assert/strict'
 import { test } from 'node:test'

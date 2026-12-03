@@ -1,15 +1,14 @@
 // SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
 // SPDX-License-Identifier: Apache-2.0
 
-// The Linux guest's disks, in parts. setup.mjs cuts each disk by when the
-// guest reads it: what the boot reads, what esp_prov reads on top of that, and
-// the rest. The page boots Linux on the first parts alone, an eighth of the
-// two disks, and fetches the others meanwhile.
+// The Linux guest's disks, in parts. A demo's setup.mjs cuts each disk by when
+// the guest reads it: what the boot reads, what the demo's own program reads
+// on top of that, and the rest. Its page boots Linux on the first parts alone
+// and fetches the others meanwhile. The parts' names are the demo's
+// (DISK_PARTS in its linux.mjs).
 
 /** The disks: the Alpine image, and the disk with what setup.mjs installed on top of it. */
 export const DISKS = ['alpine', 'guest']
-/** The parts of each, in the order the guest needs them. */
-export const DISK_PARTS = ['boot', 'provision', 'rest']
 /** A part's file, in setup.mjs's cache and on the site: a gzipped kwsparse image of the part's blocks. */
 export const diskPartFile = (disk, part) => `${disk}.${part}.kwsparse.gz`
 export const BLOCK = 4096
